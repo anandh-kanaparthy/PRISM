@@ -1,5 +1,9 @@
 # PRISM — Personal Research & Information Synthesis Manager
 
+[![CI Build & Test](https://github.com/anandh-kanaparthy/PRISM/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/anandh-kanaparthy/PRISM/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![.NET 8.0](https://img.shields.io/badge/.NET-8.0%20LTS-purple.svg)](https://dotnet.microsoft.com/)
+
 **Official Academic Project Title:** AI-Powered Multimodal Personal Knowledge Discovery Hub
 
 ## 1. Project Overview
@@ -144,16 +148,45 @@ dotnet user-secrets set "AiProvider:ApiKey" "<your-api-key>" --project src/PRISM
 - If Tesseract OCR is not installed, PRISM preserves the uploaded image and preview and honestly marks the document status as `Image · No OCR` (`TextUnavailable`), never pretending text was extracted.
 - To configure a custom Tesseract path, set `Ocr:TesseractExecutablePath` (and optionally `Ocr:TessdataPath`) in `src/PRISM.Web/appsettings.json`.
 
-## 13. Automated Testing
+## 13. Testing Methodology & Automated Verification
 
-Run the xUnit test suite (uses isolated temporary directories and temporary SQLite databases, leaving application data untouched):
+PRISM includes an xUnit test suite (`tests/PRISM.Tests`) using isolated temporary directories and temporary SQLite databases (`TempPrismEnvironment`) so developer data is never modified:
+
+- **Extraction & Validation (`ExtractionAndValidationTests`)**: Verifies multi-page PDF text & page-number extraction, DOCX paragraph extraction, UTF-8 TXT extraction, rejection of unsupported/empty/oversized/spoofed files, and 450-word overlapping chunk generation.
+- **Persistence, Images & Search (`DocumentPersistenceAndSearchTests`)**: Verifies SQLite persistence and cascade deletion, BM25 relevance ranking and snippet highlighting, image upload preview without OCR text fabrication, and duplicate/path-traversal filename sanitization.
+- **Grounded Q&A & Fallback (`AskKnowledgeAndAiTests`)**: Verifies retrieval of real document chunks with citations, automatic fallback to deterministic retrieval-only mode when AI is unconfigured or errors occur, and OpenAI-compatible response parsing via HTTP test handlers.
 
 ```powershell
-dotnet test PRISM.sln
+dotnet test PRISM.sln -c Release
 ```
 
-## 14. Current Limitations
+## 14. Security & Privacy
 
-- Scanned image-only PDFs without embedded selectable text are not automatically OCR'd (only direct image uploads trigger Tesseract OCR).
-- BM25 search is lexical (exact/normalized token and phrase matching) rather than semantic vector embedding search, to remain lightweight on 4 GB RAM machines without external vector databases or local LLM weights.
-- Designed as a single-user local academic prototype without multi-user authentication or cloud storage.
+- Uploaded files are validated by content signature (`FileValidationService`) and saved under GUID filenames inside `App_Data/Uploads/` outside `wwwroot`.
+- Image previews resolve canonicalized paths and enforce directory-boundary containment to prevent path traversal.
+- Search and document indexing run completely offline; external HTTP requests occur only when `AiProvider` credentials are explicitly configured and a question is submitted.
+- Local databases (`App_Data/`), user uploads, and `appsettings.Development.json` are excluded via `.gitignore`.
+
+## 15. Academic Demonstration Workflow
+
+1. Start the application with `dotnet run --project src/PRISM.Web/PRISM.Web.csproj --launch-profile http` and open `http://localhost:5148`.
+2. Show the **Dashboard** with live SQLite metrics and runtime status (BM25 active, Retrieval-Only mode, OCR availability).
+3. Open **My Documents**, upload a multi-page `.pdf` or `.docx`, and open the Document Inspector to show extracted text and indexed passages.
+4. Open **Search**, query a keyword or phrase from the uploaded file, show highlighted snippets and BM25 scores, and click **Inspect Source**.
+5. Open **Ask Knowledge**, submit a question, show the Retrieval-Only Evidence response with `[Source N]` citations, and click **Open Source Passage** to trace back to the exact chunk.
+6. Delete the document via the confirmation modal to show cascade cleanup of chunks and physical files.
+
+## 16. Current Limitations & Future Enhancements
+
+- **Current Limitations**:
+  - Scanned image-only PDFs without embedded selectable text do not run automatic page OCR (direct `.jpg`/`.jpeg`/`.png` uploads invoke optional Tesseract OCR).
+  - BM25 search is lexical (normalized token and phrase matching) rather than semantic vector embedding search, keeping memory usage suitable for 4 GB RAM laptops without external vector databases.
+  - Designed as a single-user local academic prototype without multi-user authentication.
+- **Future Enhancements**:
+  - Optional OCR fallback for scanned image-only PDF pages.
+  - Lightweight hybrid semantic reranking when local hardware permits.
+  - Exportable citation summaries for academic study notes.
+
+## 17. License
+
+PRISM is released under the [MIT License](LICENSE).

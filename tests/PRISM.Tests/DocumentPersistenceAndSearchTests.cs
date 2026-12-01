@@ -96,4 +96,51 @@ public class DocumentPersistenceAndSearchTests
         Assert.Contains("binary", response.Hits[0].MatchedTerms, StringComparer.OrdinalIgnoreCase);
         Assert.Contains(response.Hits[0].SnippetSegments, s => s.IsHighlighted);
     }
+
+    [Fact]
+    public async Task ImageUploadWithoutOcr_PreservesPreviewWithoutFabricatingText()
+    {
+        using var env = new TempPrismEnvironment();
+        var docService = CreateDocumentService(env);
+
+        // Minimal valid 1x1 PNG bytes
+        var pngBytes = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+        await using var pngStream = new MemoryStream(pngBytes);
+
+        var upload = await docService.UploadAndProcessAsync("diagram.png", pngStream, pngStream.Length);
+
+        Assert.True(upload.Success);
+        Assert.NotNull(upload.Document);
+        Assert.Equal(ProcessingStatus.TextUnavailable, upload.Document!.ProcessingStatus);
+        Assert.Equal(string.Empty, upload.Document.ExtractedText);
+        Assert.Equal(0, await env.DbContext.DocumentChunks.CountAsync());
+
+        var preview = await docService.OpenImagePreviewAsync(upload.Document.Id);
+        Assert.NotNull(preview);
+        Assert.Equal("image/png", preview!.Value.ContentType);
+        await preview.Value.Stream.DisposeAsync();
+
+        Assert.True(await docService.DeleteAsync(upload.Document.Id));
+    }
+
+    [Fact]
+    public async Task DuplicateAndTraversalFilenames_AreSanitizedAndStoredIndependently()
+    {
+        using var env = new TempPrismEnvironment();
+        var docService = CreateDocumentService(env);
+
+        await using var s1 = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("First note about SQLite indexing."));
+        await using var s2 = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("Second note about BM25 ranking."));
+
+        var r1 = await docService.UploadAndProcessAsync("../../notes.txt", s1, s1.Length);
+        var r2 = await docService.UploadAndProcessAsync("notes.txt", s2, s2.Length);
+
+        Assert.True(r1.Success);
+        Assert.True(r2.Success);
+        Assert.Equal("notes.txt", r1.Document!.OriginalFileName);
+        Assert.Equal("notes.txt", r2.Document!.OriginalFileName);
+        Assert.NotEqual(r1.Document.StoredFileName, r2.Document.StoredFileName);
+        Assert.Equal(2, await env.DbContext.Documents.CountAsync());
+    }
 }

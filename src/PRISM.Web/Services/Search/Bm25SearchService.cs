@@ -193,7 +193,10 @@ public class Bm25SearchService : IKnowledgeSearchService
             return new[] { new SnippetSegment(excerpt, false) };
         }
 
-        var regex = new Regex($@"\b({pattern})\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var regex = new Regex(
+            $@"\b({pattern})\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+            TimeSpan.FromMilliseconds(250));
         var matches = regex.Matches(excerpt);
         if (matches.Count == 0)
         {
