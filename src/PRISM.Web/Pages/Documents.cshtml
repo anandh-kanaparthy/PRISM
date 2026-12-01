@@ -1,0 +1,283 @@
+@page
+@model DocumentsModel
+@using PRISM.Web.Models
+@{
+    ViewData["Title"] = "My Documents";
+}
+
+<div class="prism-page-header">
+    <div>
+        <h1 class="prism-page-title">My Documents</h1>
+        <p class="prism-page-subtitle">
+            Upload, inspect, and manage files in your personal knowledge repository.
+        </p>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <span class="prism-badge @(Model.IsOcrAvailable ? "prism-badge-success" : "prism-badge-neutral")">
+            @(Model.IsOcrAvailable ? "Image OCR Ready" : "OCR Not Installed (Image Preview Only)")
+        </span>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(Model.StatusMessage))
+{
+    <div class="alert @(Model.StatusIsError ? "alert-warning" : "alert-success") alert-dismissible fade show shadow-sm" role="alert">
+        @Model.StatusMessage
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+}
+
+<div class="prism-card mb-4">
+    <div class="prism-card-body">
+        <h2 class="h6 fw-bold text-uppercase text-muted mb-3">Upload Knowledge Files</h2>
+        <form id="prismUploadForm" method="post" asp-page-handler="Upload" enctype="multipart/form-data">
+            <div id="prismDropzone" class="prism-dropzone mb-3" tabindex="0" role="button" aria-label="Drop files here or click to browse">
+                <div class="prism-empty-icon mb-2">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="17 8 12 3 7 8"></polyline>
+                        <line x1="12" y1="3" x2="12" y2="15"></line>
+                    </svg>
+                </div>
+                <div class="fw-semibold text-dark">Drag and drop files here, or click to browse</div>
+                <div class="small text-muted mt-1">
+                    Supported formats: <strong>PDF, DOCX, TXT, JPG, JPEG, PNG</strong> &middot; Max @Model.MaxFileSizeMb MB per file
+                </div>
+                <input id="uploadFileInput" type="file" name="files" class="d-none" multiple accept=".pdf,.docx,.txt,.jpg,.jpeg,.png" />
+            </div>
+
+            <div id="selectedFilesList" class="d-none mb-3"></div>
+
+            <div id="uploadProgressWrap" class="d-none mb-3">
+                <div class="progress" style="height: 6px;">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated w-100" role="progressbar" aria-label="Uploading and extracting text"></div>
+                </div>
+                <div class="small text-muted mt-1">Validating file signature, extracting text, and indexing passages...</div>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <span class="small text-muted">
+                    Files are validated by content signature and stored outside public web folders.
+                </span>
+                <button id="uploadSubmitBtn" type="submit" class="btn btn-primary px-4 fw-semibold" disabled>
+                    Upload &amp; Process
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@if (Model.SelectedDocument is not null)
+{
+    var doc = Model.SelectedDocument;
+    <div class="prism-card mb-4 border-primary border-opacity-25">
+        <div class="prism-card-body">
+            <div class="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-3">
+                <div>
+                    <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                        <span class="prism-badge prism-badge-primary">@doc.FileExtension.TrimStart('.').ToUpperInvariant()</span>
+                        <h2 class="h5 fw-bold mb-0">@doc.OriginalFileName</h2>
+                        @if (doc.ProcessingStatus == ProcessingStatus.Processed)
+                        {
+                            <span class="prism-badge prism-badge-success">Processed</span>
+                        }
+                        else if (doc.ProcessingStatus == ProcessingStatus.TextUnavailable)
+                        {
+                            <span class="prism-badge prism-badge-warning">Text Not Extracted</span>
+                        }
+                        else
+                        {
+                            <span class="prism-badge prism-badge-danger">Processing Failed</span>
+                        }
+                    </div>
+                    <div class="small text-muted">
+                        @DocumentsModel.FormatBytes(doc.FileSize)
+                        @if (doc.PageCount.HasValue)
+                        {
+                            <span>&middot; @doc.PageCount.Value page(s)</span>
+                        }
+                        <span>&middot; @doc.Chunks.Count indexed passage(s)</span>
+                        <span>&middot; Uploaded @doc.UploadedAt.ToLocalTime().ToString("MMM d, yyyy HH:mm")</span>
+                    </div>
+                </div>
+                <div class="d-flex gap-2">
+                    <a asp-page="/Documents" class="btn btn-sm btn-outline-secondary">Close Inspector</a>
+                    <button type="button"
+                            class="btn btn-sm btn-outline-danger"
+                            data-bs-toggle="modal"
+                            data-bs-target="#deleteDocumentModal"
+                            data-doc-id="@doc.Id"
+                            data-doc-name="@doc.OriginalFileName">
+                        Delete
+                    </button>
+                </div>
+            </div>
+
+            <div class="alert @(doc.ProcessingStatus == ProcessingStatus.Processed ? "alert-light border" : "alert-warning") py-2 px-3 small mb-3">
+                <strong>Processing status:</strong> @doc.ProcessingMessage
+            </div>
+
+            @if (doc.IsImage)
+            {
+                <div class="mb-3">
+                    <div class="small fw-semibold text-muted mb-2">Image Preview</div>
+                    <div class="border rounded p-2 bg-light text-center">
+                        <img src="/documents/@doc.Id/preview"
+                             alt="Preview of @doc.OriginalFileName"
+                             class="img-fluid rounded"
+                             style="max-height: 360px; object-fit: contain;" />
+                    </div>
+                </div>
+            }
+
+            @if (doc.Chunks.Count > 0)
+            {
+                <div class="small fw-semibold text-muted mb-2">
+                    Indexed Knowledge Passages (@doc.Chunks.Count)
+                </div>
+                <div class="d-flex flex-column gap-2" style="max-height: 460px; overflow-y: auto;">
+                    @foreach (var chunk in doc.Chunks)
+                    {
+                        <div id="chunk-@chunk.Id" class="prism-chunk-item">
+                            <div class="d-flex align-items-center justify-content-between gap-2 mb-1 small">
+                                <span class="fw-semibold text-primary">
+                                    Passage #@(chunk.ChunkIndex + 1)
+                                    @if (chunk.PageNumber.HasValue)
+                                    {
+                                        <span class="text-muted fw-normal">&middot; Page @chunk.PageNumber.Value</span>
+                                    }
+                                </span>
+                                <span class="text-muted">@chunk.WordCount words</span>
+                            </div>
+                            <div class="small text-dark" style="white-space: pre-wrap;">@chunk.Content</div>
+                        </div>
+                    }
+                </div>
+            }
+            else if (!doc.IsImage)
+            {
+                <div class="small text-muted">No text passages were indexed for this file.</div>
+            }
+        </div>
+    </div>
+}
+
+<div class="prism-card">
+    <div class="prism-card-body">
+        <div class="d-flex align-items-center justify-content-between mb-3">
+            <h2 class="h5 fw-bold mb-0">Document Collection (@Model.Documents.Count)</h2>
+            @if (Model.Documents.Count > 0)
+            {
+                <a asp-page="/Search" class="btn btn-sm btn-outline-primary">Search Collection</a>
+            }
+        </div>
+
+        @if (Model.Documents.Count == 0)
+        {
+            <div class="prism-empty-state">
+                <div class="prism-empty-icon">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                        <polyline points="14 2 14 8 20 8"></polyline>
+                    </svg>
+                </div>
+                <h3 class="h6 fw-semibold text-dark">No documents uploaded yet</h3>
+                <p class="small mb-0">Use the upload box above to add your lecture notes, papers, text files, or reference images.</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead class="table-light">
+                        <tr class="small text-muted text-uppercase">
+                            <th>File</th>
+                            <th>Type</th>
+                            <th>Status</th>
+                            <th>Passages</th>
+                            <th>Uploaded</th>
+                            <th class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var doc in Model.Documents)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="fw-semibold">@doc.OriginalFileName</div>
+                                    <div class="small text-muted text-truncate" style="max-width: 360px;" title="@doc.ProcessingMessage">
+                                        @doc.ProcessingMessage
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="prism-badge prism-badge-neutral">@doc.FileExtension.TrimStart('.').ToUpperInvariant()</span>
+                                    <div class="small text-muted mt-1">@DocumentsModel.FormatBytes(doc.FileSize)</div>
+                                </td>
+                                <td>
+                                    @if (doc.ProcessingStatus == ProcessingStatus.Processed)
+                                    {
+                                        <span class="prism-badge prism-badge-success">Processed</span>
+                                    }
+                                    else if (doc.ProcessingStatus == ProcessingStatus.TextUnavailable)
+                                    {
+                                        <span class="prism-badge prism-badge-warning">Image · No OCR</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="prism-badge prism-badge-danger">Failed</span>
+                                    }
+                                </td>
+                                <td class="fw-medium">
+                                    @doc.ChunkCount
+                                    @if (doc.PageCount.HasValue)
+                                    {
+                                        <div class="small text-muted">@doc.PageCount.Value p.</div>
+                                    }
+                                </td>
+                                <td class="small text-muted">@doc.UploadedAt.ToLocalTime().ToString("MMM d, yyyy HH:mm")</td>
+                                <td class="text-end">
+                                    <div class="d-inline-flex gap-1">
+                                        <a asp-page="/Documents" asp-route-viewId="@doc.Id" class="btn btn-sm btn-outline-primary">
+                                            Inspect
+                                        </a>
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-danger"
+                                                data-bs-toggle="modal"
+                                                data-bs-target="#deleteDocumentModal"
+                                                data-doc-id="@doc.Id"
+                                                data-doc-name="@doc.OriginalFileName">
+                                            Delete
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+<!-- Delete Confirmation Modal -->
+<div class="modal fade" id="deleteDocumentModal" tabindex="-1" aria-labelledby="deleteDocumentModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="deleteDocumentModalLabel">Delete Document</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                Are you sure you want to permanently delete <strong id="deleteDocumentNameLabel">this document</strong>?
+                All extracted text and indexed passages for this document will also be removed.
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+                <form method="post" asp-page-handler="Delete">
+                    <input type="hidden" id="deleteDocumentIdInput" name="documentId" value="" />
+                    <button type="submit" class="btn btn-danger">Delete Permanently</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>

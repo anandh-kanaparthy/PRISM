@@ -1,0 +1,280 @@
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using PRISM.Web.Data;
+using PRISM.Web.Models;
+
+namespace PRISM.Web.Services.Search;
+
+public record SnippetSegment(string Text, bool IsHighlighted);
+
+public record SearchHit(
+    int ChunkId,
+    int DocumentId,
+    string DocumentName,
+    string FileExtension,
+    int ChunkIndex,
+    int? PageNumber,
+    double Score,
+    string FullContent,
+    IReadOnlyList<SnippetSegment> SnippetSegments,
+    IReadOnlyList<string> MatchedTerms);
+
+public record SearchResponse(
+    string Query,
+    int TotalIndexedChunks,
+    IReadOnlyList<SearchHit> Hits);
+
+public interface IKnowledgeSearchService
+{
+    Task<SearchResponse> SearchAsync(string query, int maxResults = 20, CancellationToken cancellationToken = default);
+}
+
+public class Bm25SearchService : IKnowledgeSearchService
+{
+    private const double K1 = 1.5;
+    private const double B = 0.75;
+
+    private readonly PrismDbContext _db;
+
+    public Bm25SearchService(PrismDbContext db)
+    {
+        _db = db;
+    }
+
+    public async Task<SearchResponse> SearchAsync(string query, int maxResults = 20, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            var count = await _db.DocumentChunks.CountAsync(cancellationToken);
+            return new SearchResponse(string.Empty, count, Array.Empty<SearchHit>());
+        }
+
+        var queryTokens = TextTokenizer.Tokenize(query, removeStopWords: true);
+        var distinctQueryTerms = queryTokens.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var normalizedPhrase = TextTokenizer.NormalizeText(query);
+
+        var chunks = await _db.DocumentChunks
+            .AsNoTracking()
+            .Where(c => c.Document.ProcessingStatus == ProcessingStatus.Processed)
+            .Select(c => new ChunkIndexRecord(
+                c.Id,
+                c.DocumentId,
+                c.Document.OriginalFileName,
+                c.Document.FileExtension,
+                c.ChunkIndex,
+                c.PageNumber,
+                c.Content))
+            .ToListAsync(cancellationToken);
+
+        if (chunks.Count == 0 || distinctQueryTerms.Count == 0)
+        {
+            return new SearchResponse(query.Trim(), chunks.Count, Array.Empty<SearchHit>());
+        }
+
+        // Tokenize corpus chunks once per search request
+        var tokenizedCorpus = new List<(ChunkIndexRecord Chunk, Dictionary<string, int> TermFreqs, int Length, string NormalizedContent)>(chunks.Count);
+        var documentFrequency = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        long totalLength = 0;
+
+        foreach (var chunk in chunks)
+        {
+            var tokens = TextTokenizer.Tokenize(chunk.Content, removeStopWords: true);
+            var tf = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var token in tokens)
+            {
+                tf[token] = tf.GetValueOrDefault(token) + 1;
+            }
+
+            foreach (var term in tf.Keys)
+            {
+                if (distinctQueryTerms.Contains(term, StringComparer.OrdinalIgnoreCase))
+                {
+                    documentFrequency[term] = documentFrequency.GetValueOrDefault(term) + 1;
+                }
+            }
+
+            totalLength += Math.Max(1, tokens.Count);
+            tokenizedCorpus.Add((chunk, tf, Math.Max(1, tokens.Count), TextTokenizer.NormalizeText(chunk.Content)));
+        }
+
+        var n = tokenizedCorpus.Count;
+        var avgDocLen = totalLength / (double)n;
+        var scoredHits = new List<SearchHit>();
+
+        foreach (var entry in tokenizedCorpus)
+        {
+            double score = 0;
+            var matchedTerms = new List<string>();
+
+            foreach (var term in distinctQueryTerms)
+            {
+                if (!entry.TermFreqs.TryGetValue(term, out var freq) || freq <= 0)
+                {
+                    continue;
+                }
+
+                matchedTerms.Add(term);
+                var df = documentFrequency.GetValueOrDefault(term);
+                var idf = Math.Log(1.0 + (n - df + 0.5) / (df + 0.5));
+                var tfNorm = (freq * (K1 + 1.0)) /
+                             (freq + K1 * (1.0 - B + B * (entry.Length / avgDocLen)));
+                score += idf * tfNorm;
+            }
+
+            if (matchedTerms.Count == 0)
+            {
+                continue;
+            }
+
+            // Phrase match boost when multi-word query appears contiguously
+            if (distinctQueryTerms.Count >= 2 &&
+                !string.IsNullOrWhiteSpace(normalizedPhrase) &&
+                entry.NormalizedContent.Contains(normalizedPhrase, StringComparison.OrdinalIgnoreCase))
+            {
+                score += 2.0 * matchedTerms.Count;
+            }
+
+            // Small boost for matching terms in document filename
+            var normalizedName = TextTokenizer.NormalizeText(entry.Chunk.OriginalFileName);
+            var nameMatches = distinctQueryTerms.Count(t => normalizedName.Contains(t, StringComparison.OrdinalIgnoreCase));
+            if (nameMatches > 0)
+            {
+                score += 0.35 * nameMatches;
+            }
+
+            var snippetSegments = BuildHighlightedSnippet(entry.Chunk.Content, matchedTerms);
+            scoredHits.Add(new SearchHit(
+                entry.Chunk.ChunkId,
+                entry.Chunk.DocumentId,
+                entry.Chunk.OriginalFileName,
+                entry.Chunk.FileExtension,
+                entry.Chunk.ChunkIndex,
+                entry.Chunk.PageNumber,
+                Math.Round(score, 4),
+                entry.Chunk.Content,
+                snippetSegments,
+                matchedTerms));
+        }
+
+        var ranked = scoredHits
+            .OrderByDescending(h => h.Score)
+            .ThenBy(h => h.DocumentId)
+            .ThenBy(h => h.ChunkIndex)
+            .Take(Math.Clamp(maxResults, 1, 100))
+            .ToList();
+
+        return new SearchResponse(query.Trim(), chunks.Count, ranked);
+    }
+
+    public static IReadOnlyList<SnippetSegment> BuildHighlightedSnippet(
+        string content,
+        IReadOnlyCollection<string> terms,
+        int maxSnippetLength = 360)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return Array.Empty<SnippetSegment>();
+        }
+
+        var excerpt = ExtractBestWindow(content, terms, maxSnippetLength);
+        if (terms.Count == 0)
+        {
+            return new[] { new SnippetSegment(excerpt, false) };
+        }
+
+        var pattern = string.Join("|", terms
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(t => t.Length)
+            .Select(Regex.Escape));
+
+        if (string.IsNullOrEmpty(pattern))
+        {
+            return new[] { new SnippetSegment(excerpt, false) };
+        }
+
+        var regex = new Regex($@"\b({pattern})\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var matches = regex.Matches(excerpt);
+        if (matches.Count == 0)
+        {
+            return new[] { new SnippetSegment(excerpt, false) };
+        }
+
+        var segments = new List<SnippetSegment>();
+        var cursor = 0;
+
+        foreach (Match match in matches)
+        {
+            if (match.Index > cursor)
+            {
+                segments.Add(new SnippetSegment(excerpt[cursor..match.Index], false));
+            }
+            segments.Add(new SnippetSegment(match.Value, true));
+            cursor = match.Index + match.Length;
+        }
+
+        if (cursor < excerpt.Length)
+        {
+            segments.Add(new SnippetSegment(excerpt[cursor..], false));
+        }
+
+        return segments;
+    }
+
+    private static string ExtractBestWindow(string content, IReadOnlyCollection<string> terms, int maxLength)
+    {
+        if (content.Length <= maxLength)
+        {
+            return content;
+        }
+
+        var firstMatchPos = -1;
+        foreach (var term in terms)
+        {
+            var idx = content.IndexOf(term, StringComparison.OrdinalIgnoreCase);
+            if (idx >= 0 && (firstMatchPos == -1 || idx < firstMatchPos))
+            {
+                firstMatchPos = idx;
+            }
+        }
+
+        var start = firstMatchPos > 80 ? firstMatchPos - 80 : 0;
+        if (start > 0)
+        {
+            var spaceIdx = content.IndexOf(' ', start);
+            if (spaceIdx > 0 && spaceIdx < start + 25)
+            {
+                start = spaceIdx + 1;
+            }
+        }
+
+        var length = Math.Min(maxLength, content.Length - start);
+        var slice = content.Substring(start, length);
+
+        if (start + length < content.Length)
+        {
+            var lastSpace = slice.LastIndexOf(' ');
+            if (lastSpace > maxLength / 2)
+            {
+                slice = slice[..lastSpace];
+            }
+            slice += "...";
+        }
+
+        if (start > 0)
+        {
+            slice = "..." + slice;
+        }
+
+        return slice;
+    }
+
+    private sealed record ChunkIndexRecord(
+        int ChunkId,
+        int DocumentId,
+        string OriginalFileName,
+        string FileExtension,
+        int ChunkIndex,
+        int? PageNumber,
+        string Content);
+}

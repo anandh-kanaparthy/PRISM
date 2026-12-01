@@ -1,0 +1,248 @@
+﻿@page
+@model IndexModel
+@using PRISM.Web.Models
+@{
+    ViewData["Title"] = "Dashboard";
+}
+
+<section class="prism-hero mb-4">
+    <div class="d-flex flex-column flex-lg-row align-items-lg-center justify-content-between gap-4">
+        <div>
+            <span class="badge rounded-pill text-bg-info bg-opacity-25 text-info border border-info border-opacity-25 mb-2 px-3 py-1">
+                Personal Research &amp; Information Synthesis Manager
+            </span>
+            <h1 class="h2 fw-bold mb-2 text-white">Welcome to PRISM</h1>
+            <p class="mb-0">
+                Upload PDFs, Word documents, plain text notes, and images into your local knowledge base.
+                PRISM extracts and indexes passages in SQLite so you can search instantly and ask source-grounded questions.
+            </p>
+        </div>
+        <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+            <a asp-page="/Documents" class="btn btn-primary px-3 py-2 fw-semibold d-inline-flex align-items-center gap-2">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+                Upload Document
+            </a>
+            <a asp-page="/Ask" class="btn btn-outline-light px-3 py-2 fw-semibold d-inline-flex align-items-center gap-2">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                </svg>
+                Ask Knowledge
+            </a>
+        </div>
+    </div>
+</section>
+
+<div class="row g-3 mb-4">
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="prism-stat-card">
+            <div>
+                <div class="prism-stat-label">Total Documents</div>
+                <div class="prism-stat-value">@Model.Stats.TotalDocuments</div>
+                <div class="small text-muted">Stored in local repository</div>
+            </div>
+            <div class="prism-stat-icon prism-icon-blue">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                </svg>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="prism-stat-card">
+            <div>
+                <div class="prism-stat-label">Processed &amp; Indexed</div>
+                <div class="prism-stat-value">@Model.Stats.ProcessedDocuments</div>
+                <div class="small text-muted">Ready for search &amp; Q&amp;A</div>
+            </div>
+            <div class="prism-stat-icon prism-icon-green">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="prism-stat-card">
+            <div>
+                <div class="prism-stat-label">Indexed Passages</div>
+                <div class="prism-stat-value">@Model.Stats.TotalChunks</div>
+                <div class="small text-muted">Chunked knowledge units</div>
+            </div>
+            <div class="prism-stat-icon prism-icon-cyan">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="8" y1="6" x2="21" y2="6"></line>
+                    <line x1="8" y1="12" x2="21" y2="12"></line>
+                    <line x1="8" y1="18" x2="21" y2="18"></line>
+                    <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                    <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                    <line x1="3" y1="18" x2="3.01" y2="18"></line>
+                </svg>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="prism-stat-card">
+            <div>
+                <div class="prism-stat-label">Collection Size</div>
+                <div class="prism-stat-value">@IndexModel.FormatBytes(Model.Stats.TotalStorageBytes)</div>
+                <div class="small text-muted">Local App_Data storage</div>
+            </div>
+            <div class="prism-stat-icon prism-icon-amber">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+                    <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+                    <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+                </svg>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-12 col-lg-7">
+        <div class="prism-card h-100">
+            <div class="prism-card-body">
+                <div class="d-flex align-items-center justify-content-between mb-3">
+                    <h2 class="h5 fw-bold mb-0">Recent Uploads</h2>
+                    <a asp-page="/Documents" class="btn btn-sm btn-outline-primary">Manage All</a>
+                </div>
+
+                @if (Model.Stats.RecentDocuments.Count == 0)
+                {
+                    <div class="prism-empty-state">
+                        <div class="prism-empty-icon">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                <polyline points="14 2 14 8 20 8"></polyline>
+                            </svg>
+                        </div>
+                        <h3 class="h6 fw-semibold text-dark">Your knowledge base is empty</h3>
+                        <p class="small mb-3">Upload your first PDF, DOCX, TXT, or image file to start indexing passages.</p>
+                        <a asp-page="/Documents" class="btn btn-primary btn-sm px-3">Upload First Document</a>
+                    </div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table align-middle mb-0">
+                            <thead class="table-light">
+                                <tr class="small text-muted text-uppercase">
+                                    <th>Document</th>
+                                    <th>Status</th>
+                                    <th>Passages</th>
+                                    <th>Uploaded</th>
+                                    <th class="text-end">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var doc in Model.Stats.RecentDocuments)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="fw-semibold text-truncate" style="max-width: 220px;" title="@doc.OriginalFileName">
+                                                @doc.OriginalFileName
+                                            </div>
+                                            <div class="small text-muted">
+                                                @doc.FileExtension.TrimStart('.').ToUpperInvariant() · @IndexModel.FormatBytes(doc.FileSize)
+                                            </div>
+                                        </td>
+                                        <td>
+                                            @if (doc.ProcessingStatus == ProcessingStatus.Processed)
+                                            {
+                                                <span class="prism-badge prism-badge-success">Processed</span>
+                                            }
+                                            else if (doc.ProcessingStatus == ProcessingStatus.TextUnavailable)
+                                            {
+                                                <span class="prism-badge prism-badge-warning">No OCR Text</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="prism-badge prism-badge-danger">Failed</span>
+                                            }
+                                        </td>
+                                        <td class="small fw-medium">@doc.ChunkCount</td>
+                                        <td class="small text-muted">@doc.UploadedAt.ToLocalTime().ToString("MMM d, HH:mm")</td>
+                                        <td class="text-end">
+                                            <a asp-page="/Documents" asp-route-viewId="@doc.Id" class="btn btn-sm btn-light border">Inspect</a>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-5">
+        <div class="prism-card h-100">
+            <div class="prism-card-body">
+                <h2 class="h5 fw-bold mb-3">Getting Started Workflow</h2>
+
+                <div class="d-flex gap-3 mb-3">
+                    <div class="prism-stat-icon prism-icon-blue" style="width:34px;height:34px;">1</div>
+                    <div>
+                        <div class="fw-semibold">Upload &amp; Extract</div>
+                        <div class="small text-muted">
+                            Add PDF, DOCX, TXT, or image files in <a asp-page="/Documents">My Documents</a>.
+                            Text is extracted and split into ~450-word overlapping passages in SQLite.
+                        </div>
+                    </div>
+                </div>
+
+                <div class="d-flex gap-3 mb-3">
+                    <div class="prism-stat-icon prism-icon-cyan" style="width:34px;height:34px;">2</div>
+                    <div>
+                        <div class="fw-semibold">Search with BM25</div>
+                        <div class="small text-muted">
+                            Use <a asp-page="/Search">Search</a> for local keyword and phrase ranking with highlighted matching context—zero external API needed.
+                        </div>
+                    </div>
+                </div>
+
+                <div class="d-flex gap-3 mb-4">
+                    <div class="prism-stat-icon prism-icon-green" style="width:34px;height:34px;">3</div>
+                    <div>
+                        <div class="fw-semibold">Ask Grounded Questions</div>
+                        <div class="small text-muted">
+                            Use <a asp-page="/Ask">Ask Knowledge</a> to retrieve top passages and synthesize answers with verified source citations.
+                        </div>
+                    </div>
+                </div>
+
+                <hr class="my-3" />
+
+                <div class="small">
+                    <div class="fw-semibold mb-2 text-dark">System Runtime Status</div>
+                    <div class="d-flex justify-content-between py-1 border-bottom">
+                        <span class="text-muted">Search Engine</span>
+                        <span class="fw-medium text-success">Local BM25 Active</span>
+                    </div>
+                    <div class="d-flex justify-content-between py-1 border-bottom">
+                        <span class="text-muted">Answer Mode</span>
+                        @if (Model.IsAiConfigured)
+                        {
+                            <span class="fw-medium text-success">AI (@Model.ConfiguredModel)</span>
+                        }
+                        else
+                        {
+                            <span class="fw-medium text-primary">Retrieval-Only Fallback</span>
+                        }
+                    </div>
+                    <div class="d-flex justify-content-between py-1">
+                        <span class="text-muted">Image OCR (Tesseract)</span>
+                        <span class="fw-medium @(Model.IsOcrAvailable ? "text-success" : "text-secondary")">
+                            @(Model.IsOcrAvailable ? "Configured & Ready" : "Not Installed (Preview Only)")
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

@@ -1,0 +1,213 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using PRISM.Web.Data;
+using PRISM.Web.Models;
+using PRISM.Web.Options;
+using PRISM.Web.Services.Search;
+
+namespace PRISM.Web.Services.AI;
+
+public record AskQuestionResponse(
+    bool Success,
+    string? ErrorMessage,
+    QueryHistoryDto? Entry);
+
+public record QuerySourceDto(
+    int SourceNumber,
+    int DocumentChunkId,
+    int DocumentId,
+    string DocumentName,
+    int ChunkIndex,
+    int? PageNumber,
+    double RelevanceScore,
+    string Excerpt);
+
+public record QueryHistoryDto(
+    int Id,
+    string Question,
+    string Answer,
+    AnswerMode AnswerMode,
+    string? ModelUsed,
+    DateTime CreatedAt,
+    IReadOnlyList<QuerySourceDto> Sources);
+
+public interface IAskKnowledgeService
+{
+    Task<AskQuestionResponse> AskAsync(string question, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<QueryHistoryDto>> GetRecentHistoryAsync(int count = 20, CancellationToken cancellationToken = default);
+    Task<bool> ClearHistoryAsync(CancellationToken cancellationToken = default);
+}
+
+public class AskKnowledgeService : IAskKnowledgeService
+{
+    private readonly PrismDbContext _db;
+    private readonly IKnowledgeSearchService _searchService;
+    private readonly IAnswerGenerationService _answerService;
+    private readonly AiProviderOptions _aiOptions;
+
+    public AskKnowledgeService(
+        PrismDbContext db,
+        IKnowledgeSearchService searchService,
+        IAnswerGenerationService answerService,
+        IOptions<AiProviderOptions> aiOptions)
+    {
+        _db = db;
+        _searchService = searchService;
+        _answerService = answerService;
+        _aiOptions = aiOptions.Value;
+    }
+
+    public async Task<AskQuestionResponse> AskAsync(string question, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(question))
+        {
+            return new AskQuestionResponse(false, "Please enter a question to ask your knowledge base.", null);
+        }
+
+        var trimmedQuestion = question.Trim();
+        if (trimmedQuestion.Length > 1500)
+        {
+            return new AskQuestionResponse(false, "Please keep your question under 1500 characters.", null);
+        }
+
+        var maxPassages = Math.Clamp(_aiOptions.MaxContextPassages, 1, 10);
+        var searchResult = await _searchService.SearchAsync(trimmedQuestion, maxPassages, cancellationToken);
+
+        var retrievedPassages = searchResult.Hits
+            .Select((hit, index) => new RetrievedPassage(
+                index + 1,
+                hit.ChunkId,
+                hit.DocumentId,
+                hit.DocumentName,
+                hit.ChunkIndex,
+                hit.PageNumber,
+                hit.Score,
+                hit.FullContent))
+            .ToList();
+
+        var generation = await _answerService.GenerateAnswerAsync(
+            trimmedQuestion,
+            retrievedPassages,
+            cancellationToken);
+
+        var history = new QueryHistory
+        {
+            Question = trimmedQuestion,
+            Answer = generation.Answer,
+            AnswerMode = generation.Mode,
+            ModelUsed = generation.ModelUsed,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        for (var i = 0; i < retrievedPassages.Count; i++)
+        {
+            var passage = retrievedPassages[i];
+            history.Sources.Add(new QuerySource
+            {
+                DocumentChunkId = passage.ChunkId,
+                RelevanceScore = passage.RelevanceScore,
+                Rank = i + 1
+            });
+        }
+
+        _db.QueryHistories.Add(history);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var dto = new QueryHistoryDto(
+            history.Id,
+            history.Question,
+            history.Answer,
+            history.AnswerMode,
+            history.ModelUsed,
+            history.CreatedAt,
+            retrievedPassages.Select(p => new QuerySourceDto(
+                p.SourceNumber,
+                p.ChunkId,
+                p.DocumentId,
+                p.DocumentName,
+                p.ChunkIndex,
+                p.PageNumber,
+                p.RelevanceScore,
+                BuildExcerpt(p.Content))).ToList());
+
+        return new AskQuestionResponse(true, null, dto);
+    }
+
+    public async Task<IReadOnlyList<QueryHistoryDto>> GetRecentHistoryAsync(int count = 20, CancellationToken cancellationToken = default)
+    {
+        var items = await _db.QueryHistories
+            .AsNoTracking()
+            .OrderByDescending(q => q.CreatedAt)
+            .Take(Math.Clamp(count, 1, 50))
+            .Select(q => new
+            {
+                q.Id,
+                q.Question,
+                q.Answer,
+                q.AnswerMode,
+                q.ModelUsed,
+                q.CreatedAt,
+                Sources = q.Sources
+                    .OrderBy(s => s.Rank)
+                    .Select(s => new
+                    {
+                        s.Rank,
+                        s.DocumentChunkId,
+                        s.DocumentChunk.DocumentId,
+                        DocumentName = s.DocumentChunk.Document.OriginalFileName,
+                        s.DocumentChunk.ChunkIndex,
+                        s.DocumentChunk.PageNumber,
+                        s.RelevanceScore,
+                        s.DocumentChunk.Content
+                    })
+                    .ToList()
+            })
+            .ToListAsync(cancellationToken);
+
+        return items.Select(q => new QueryHistoryDto(
+            q.Id,
+            q.Question,
+            q.Answer,
+            q.AnswerMode,
+            q.ModelUsed,
+            q.CreatedAt,
+            q.Sources.Select(s => new QuerySourceDto(
+                s.Rank,
+                s.DocumentChunkId,
+                s.DocumentId,
+                s.DocumentName,
+                s.ChunkIndex,
+                s.PageNumber,
+                s.RelevanceScore,
+                BuildExcerpt(s.Content))).ToList())).ToList();
+    }
+
+    public async Task<bool> ClearHistoryAsync(CancellationToken cancellationToken = default)
+    {
+        var all = await _db.QueryHistories.ToListAsync(cancellationToken);
+        if (all.Count == 0)
+        {
+            return false;
+        }
+
+        _db.QueryHistories.RemoveRange(all);
+        await _db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    private static string BuildExcerpt(string content, int maxLength = 420)
+    {
+        if (string.IsNullOrWhiteSpace(content) || content.Length <= maxLength)
+        {
+            return content;
+        }
+
+        var slice = content[..maxLength];
+        var lastSpace = slice.LastIndexOf(' ');
+        if (lastSpace > maxLength / 2)
+        {
+            slice = slice[..lastSpace];
+        }
+        return slice + "...";
+    }
+}

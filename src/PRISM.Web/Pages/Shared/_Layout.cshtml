@@ -1,0 +1,119 @@
+﻿@inject PRISM.Web.Services.AI.IAnswerGenerationService AnswerService
+@inject PRISM.Web.Services.Extraction.IOcrService OcrService
+@{
+    var currentPage = ViewContext.RouteData.Values["page"]?.ToString() ?? string.Empty;
+    var aiReady = AnswerService.IsAiConfigured();
+    var ocrReady = OcrService.IsAvailable();
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - PRISM</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/css/prism.css" asp-append-version="true" />
+</head>
+<body>
+    <div class="prism-shell">
+        <div id="prismBackdrop" class="prism-backdrop"></div>
+
+        <aside id="prismSidebar" class="prism-sidebar" aria-label="Main Navigation">
+            <a class="prism-brand" asp-page="/Index">
+                <div class="prism-brand-mark" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="12 3 3 19 21 19 12 3"></polygon>
+                        <line x1="12" y1="3" x2="12" y2="19"></line>
+                        <line x1="7.5" y1="11" x2="16.5" y2="11"></line>
+                    </svg>
+                </div>
+                <div>
+                    <div class="prism-brand-title">PRISM</div>
+                    <div class="prism-brand-sub">Knowledge Discovery Hub</div>
+                </div>
+            </a>
+
+            <nav class="prism-nav">
+                <div class="prism-nav-label">Workspace</div>
+
+                <a class="prism-nav-link @(currentPage == "/Index" ? "active" : "")" asp-page="/Index">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="3" width="7" height="9" rx="1.5"></rect>
+                        <rect x="14" y="3" width="7" height="5" rx="1.5"></rect>
+                        <rect x="14" y="12" width="7" height="9" rx="1.5"></rect>
+                        <rect x="3" y="16" width="7" height="5" rx="1.5"></rect>
+                    </svg>
+                    <span>Dashboard</span>
+                </a>
+
+                <a class="prism-nav-link @(currentPage == "/Documents" ? "active" : "")" asp-page="/Documents">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                        <polyline points="14 2 14 8 20 8"></polyline>
+                        <line x1="16" y1="13" x2="8" y2="13"></line>
+                        <line x1="16" y1="17" x2="8" y2="17"></line>
+                    </svg>
+                    <span>My Documents</span>
+                </a>
+
+                <a class="prism-nav-link @(currentPage == "/Search" ? "active" : "")" asp-page="/Search">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                    <span>Search</span>
+                </a>
+
+                <a class="prism-nav-link @(currentPage == "/Ask" ? "active" : "")" asp-page="/Ask">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+                        <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                    </svg>
+                    <span>Ask Knowledge</span>
+                </a>
+            </nav>
+
+            <div class="prism-sidebar-footer">
+                <div class="prism-status-row">
+                    <span>
+                        <span class="prism-dot @(aiReady ? "prism-dot-ok" : "prism-dot-neutral")"></span>
+                        @(aiReady ? "AI Synthesis Ready" : "Retrieval-Only Mode")
+                    </span>
+                </div>
+                <div class="prism-status-row">
+                    <span>
+                        <span class="prism-dot @(ocrReady ? "prism-dot-ok" : "prism-dot-muted")"></span>
+                        @(ocrReady ? "OCR Available" : "OCR Not Installed")
+                    </span>
+                </div>
+                <div class="text-secondary mt-2" style="font-size: 0.72rem; color: #94a3b8 !important;">
+                    PRISM Academic Prototype v1.0
+                </div>
+            </div>
+        </aside>
+
+        <div class="prism-main">
+            <header class="prism-mobile-topbar">
+                <a class="d-flex align-items-center gap-2 text-white text-decoration-none fw-bold" asp-page="/Index">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2">
+                        <polygon points="12 3 3 19 21 19 12 3"></polygon>
+                    </svg>
+                    <span>PRISM</span>
+                </a>
+                <button id="sidebarToggleBtn" type="button" class="btn btn-sm btn-outline-light" aria-label="Toggle Menu">
+                    Menu
+                </button>
+            </header>
+
+            <main class="prism-content" role="main">
+                @RenderBody()
+            </main>
+        </div>
+    </div>
+
+    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="~/js/prism.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

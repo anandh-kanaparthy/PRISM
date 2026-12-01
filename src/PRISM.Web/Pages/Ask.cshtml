@@ -1,0 +1,254 @@
+@page
+@model AskModel
+@using PRISM.Web.Models
+@{
+    ViewData["Title"] = "Ask Knowledge";
+}
+
+<div class="prism-page-header">
+    <div>
+        <h1 class="prism-page-title">Ask Knowledge</h1>
+        <p class="prism-page-subtitle">
+            Ask natural-language questions grounded strictly in passages retrieved from your uploaded documents.
+        </p>
+    </div>
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        @if (Model.IsAiConfigured)
+        {
+            <span class="prism-badge prism-badge-success">AI Synthesis: @Model.ConfiguredModel</span>
+        }
+        else
+        {
+            <span class="prism-badge prism-badge-primary">Retrieval-Only Mode (No AI Key Required)</span>
+        }
+        <span class="prism-badge prism-badge-neutral">@Model.IndexedChunksCount Passage(s) Indexed</span>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+{
+    <div class="alert alert-danger alert-dismissible fade show shadow-sm" role="alert">
+        @Model.ErrorMessage
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(Model.NoticeMessage))
+{
+    <div class="alert alert-info alert-dismissible fade show shadow-sm" role="alert">
+        @Model.NoticeMessage
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+}
+
+<div class="prism-card mb-4">
+    <div class="prism-card-body">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h2 class="h6 fw-bold mb-1">Ask a Question</h2>
+                <div class="small text-muted">
+                    @if (Model.IsAiConfigured)
+                    {
+                        <span>PRISM retrieves top matching passages via BM25 and asks <strong>@Model.ConfiguredModel</strong> to synthesize a cited answer.</span>
+                    }
+                    else
+                    {
+                        <span>PRISM retrieves top matching passages via BM25 and builds an evidence-based summary directly from your documents.</span>
+                    }
+                </div>
+            </div>
+            <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#aiConfigCollapse" aria-expanded="false">
+                AI Configuration Info
+            </button>
+        </div>
+
+        <div class="collapse mb-3" id="aiConfigCollapse">
+            <div class="border rounded p-3 bg-light small">
+                <div class="fw-semibold mb-1">Optional OpenAI-Compatible AI Provider</div>
+                <p class="mb-2 text-muted">
+                    PRISM works fully without an API key using deterministic retrieval-only synthesis.
+                    To enable AI synthesis, configure <code>AiProvider:BaseUrl</code>, <code>AiProvider:Model</code>, and <code>AiProvider:ApiKey</code>
+                    via environment variables or <code>dotnet user-secrets</code> (never commit secrets).
+                </p>
+                <div class="text-muted">
+                    Current status: <strong>@(Model.IsAiConfigured ? $"Configured ({Model.ConfiguredModel})" : "Not configured — using Retrieval-Only fallback")</strong>
+                </div>
+            </div>
+        </div>
+
+        <form id="prismAskForm" method="post" asp-page-handler="Ask">
+            <div class="mb-3">
+                <label for="questionInput" class="form-label visually-hidden">Your Question</label>
+                <textarea id="questionInput"
+                          name="Question"
+                          rows="3"
+                          class="form-control"
+                          maxlength="1500"
+                          placeholder="Ask a question about the content of your uploaded documents..."
+                          required>@Model.Question</textarea>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="small text-muted">Suggested prompts:</span>
+                    <button type="button" class="prism-prompt-chip" data-prompt="What are the main objectives and key findings described in the documents?">
+                        Key objectives &amp; findings
+                    </button>
+                    <button type="button" class="prism-prompt-chip" data-prompt="Summarize the architecture, methodology, or steps outlined in the uploaded files.">
+                        Methodology &amp; steps
+                    </button>
+                    <button type="button" class="prism-prompt-chip" data-prompt="What conclusions, recommendations, or limitations are mentioned?">
+                        Conclusions &amp; limitations
+                    </button>
+                </div>
+
+                <button id="askSubmitBtn" type="submit" class="btn btn-primary px-4 fw-semibold">
+                    Ask Knowledge
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="d-flex align-items-center justify-content-between mb-3">
+    <h2 class="h5 fw-bold mb-0">Question &amp; Answer History (@Model.History.Count)</h2>
+    @if (Model.History.Count > 0)
+    {
+        <button type="button"
+                class="btn btn-sm btn-outline-danger"
+                data-bs-toggle="modal"
+                data-bs-target="#clearHistoryModal">
+            Clear History
+        </button>
+    }
+</div>
+
+@if (Model.History.Count == 0)
+{
+    <div class="prism-card">
+        <div class="prism-card-body prism-empty-state">
+            <div class="prism-empty-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                </svg>
+            </div>
+            <h3 class="h6 fw-semibold text-dark">No questions asked yet</h3>
+            <p class="small mb-2">
+                Submit a question above to retrieve relevant passages and view source-grounded answers with citations.
+            </p>
+            @if (Model.IndexedChunksCount == 0)
+            {
+                <a asp-page="/Documents" class="btn btn-primary btn-sm mt-2">Upload Documents First</a>
+            }
+        </div>
+    </div>
+}
+else
+{
+    <div class="d-flex flex-column gap-4">
+        @foreach (var item in Model.History)
+        {
+            <article class="prism-card">
+                <div class="prism-card-body">
+                    <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 pb-3 mb-3 border-bottom">
+                        <div>
+                            <div class="small text-muted mb-1">
+                                Question &middot; @item.CreatedAt.ToLocalTime().ToString("MMM d, yyyy HH:mm")
+                            </div>
+                            <h3 class="h6 fw-bold text-dark mb-0">@item.Question</h3>
+                        </div>
+                        <div>
+                            @if (item.AnswerMode == AnswerMode.AiGenerated)
+                            {
+                                <span class="prism-badge prism-badge-success">
+                                    AI-Generated (@(item.ModelUsed ?? "Configured Model"))
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="prism-badge prism-badge-primary">
+                                    Retrieval-Only Evidence
+                                </span>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="prism-answer-box mb-4">@item.Answer</div>
+
+                    <div>
+                        <div class="small fw-bold text-uppercase text-muted mb-2">
+                            Retrieved Source References (@item.Sources.Count)
+                        </div>
+
+                        @if (item.Sources.Count == 0)
+                        {
+                            <div class="small text-muted fst-italic">
+                                No matching passages were retrieved from the indexed document collection for this question.
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="row g-2">
+                                @foreach (var src in item.Sources)
+                                {
+                                    <div class="col-12 col-lg-6">
+                                        <div class="prism-source-card h-100 d-flex flex-column justify-content-between">
+                                            <div>
+                                                <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                                                    <span class="prism-badge prism-badge-cyan">Source @src.SourceNumber</span>
+                                                    <span class="small text-muted">Score: @src.RelevanceScore.ToString("F2")</span>
+                                                </div>
+                                                <div class="fw-semibold small text-dark text-truncate" title="@src.DocumentName">
+                                                    @src.DocumentName
+                                                </div>
+                                                <div class="small text-muted mb-2">
+                                                    @if (src.PageNumber.HasValue)
+                                                    {
+                                                        <span>Page @src.PageNumber.Value &middot; </span>
+                                                    }
+                                                    Passage #@(src.ChunkIndex + 1)
+                                                </div>
+                                                <p class="small text-secondary mb-2" style="line-height: 1.5;">
+                                                    @src.Excerpt
+                                                </p>
+                                            </div>
+                                            <div>
+                                                <a href="/Documents?viewId=@src.DocumentId#chunk-@src.DocumentChunkId"
+                                                   class="btn btn-sm btn-outline-primary py-1 px-2"
+                                                   style="font-size: 0.78rem;">
+                                                    Open Source Passage
+                                                </a>
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            </article>
+        }
+    </div>
+}
+
+<!-- Clear History Confirmation Modal -->
+<div class="modal fade" id="clearHistoryModal" tabindex="-1" aria-labelledby="clearHistoryModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="clearHistoryModalLabel">Clear Q&amp;A History</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                Are you sure you want to delete all saved questions and answers from your local PRISM history?
+                Your uploaded documents and indexed passages will not be affected.
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+                <form method="post" asp-page-handler="ClearHistory">
+                    <button type="submit" class="btn btn-danger">Clear History</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>

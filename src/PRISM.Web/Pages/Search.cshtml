@@ -1,0 +1,154 @@
+@page
+@model SearchModel
+@{
+    ViewData["Title"] = "Search";
+}
+
+<div class="prism-page-header">
+    <div>
+        <h1 class="prism-page-title">Knowledge Search</h1>
+        <p class="prism-page-subtitle">
+            Search across all indexed document passages using local BM25 relevance ranking.
+        </p>
+    </div>
+    <span class="prism-badge prism-badge-cyan">
+        @Model.SearchResult.TotalIndexedChunks Indexed Passage(s)
+    </span>
+</div>
+
+<div class="prism-card mb-4">
+    <div class="prism-card-body">
+        <form method="get" class="row g-2 align-items-center">
+            <div class="col-12 col-md">
+                <div class="input-group input-group-lg">
+                    <span class="input-group-text bg-white text-muted">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                    </span>
+                    <input type="search"
+                           name="q"
+                           value="@Model.Q"
+                           class="form-control"
+                           placeholder="Search keywords, concepts, or exact phrases across your documents..."
+                           aria-label="Search query" />
+                </div>
+            </div>
+            <div class="col-auto">
+                <button type="submit" class="btn btn-primary btn-lg px-4 fw-semibold">Search</button>
+            </div>
+            @if (Model.HasQuery)
+            {
+                <div class="col-auto">
+                    <a asp-page="/Search" class="btn btn-outline-secondary btn-lg px-3">Clear</a>
+                </div>
+            }
+        </form>
+    </div>
+</div>
+
+@if (!Model.HasQuery)
+{
+    <div class="prism-card">
+        <div class="prism-card-body prism-empty-state">
+            <div class="prism-empty-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+            </div>
+            <h2 class="h6 fw-semibold text-dark">Search your local knowledge collection</h2>
+            <p class="small mb-2">
+                Enter keywords or a phrase above to locate matching passages ranked by BM25 term importance and phrase proximity.
+            </p>
+            @if (Model.SearchResult.TotalIndexedChunks == 0)
+            {
+                <a asp-page="/Documents" class="btn btn-primary btn-sm mt-2">Upload Documents to Index</a>
+            }
+        </div>
+    </div>
+}
+else if (Model.SearchResult.Hits.Count == 0)
+{
+    <div class="prism-card">
+        <div class="prism-card-body prism-empty-state">
+            <div class="prism-empty-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+            </div>
+            <h2 class="h6 fw-semibold text-dark">No matching passages found for "@Model.Q"</h2>
+            <p class="small mb-3">
+                Try broader keywords, check spelling, or verify that the document containing this information has been uploaded and processed.
+            </p>
+            <div class="d-flex justify-content-center gap-2">
+                <a asp-page="/Search" class="btn btn-outline-secondary btn-sm">Clear Search</a>
+                <a asp-page="/Documents" class="btn btn-primary btn-sm">Check My Documents</a>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <div class="small text-muted">
+            Found <strong>@Model.SearchResult.Hits.Count</strong> relevant passage(s) for <strong>"@Model.Q"</strong>
+        </div>
+    </div>
+
+    <div class="d-flex flex-column gap-3">
+        @foreach (var hit in Model.SearchResult.Hits)
+        {
+            <article class="prism-card">
+                <div class="prism-card-body">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <span class="prism-badge prism-badge-primary">@hit.FileExtension.TrimStart('.').ToUpperInvariant()</span>
+                            <h2 class="h6 fw-bold mb-0">@hit.DocumentName</h2>
+                            <span class="small text-muted">
+                                @if (hit.PageNumber.HasValue)
+                                {
+                                    <span>Page @hit.PageNumber.Value &middot; </span>
+                                }
+                                Passage #@(hit.ChunkIndex + 1)
+                            </span>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="prism-badge prism-badge-neutral" title="BM25 relevance score">
+                                Score: @hit.Score.ToString("F2")
+                            </span>
+                            <a href="/Documents?viewId=@hit.DocumentId#chunk-@hit.ChunkId"
+                               class="btn btn-sm btn-outline-primary">
+                                Inspect Source
+                            </a>
+                        </div>
+                    </div>
+
+                    <p class="mb-2 text-dark" style="line-height: 1.65;">
+                        @foreach (var segment in hit.SnippetSegments)
+                        {
+                            if (segment.IsHighlighted)
+                            {
+                                <mark class="prism-highlight">@segment.Text</mark>
+                            }
+                            else
+                            {
+                                @segment.Text
+                            }
+                        }
+                    </p>
+
+                    <div class="d-flex flex-wrap align-items-center gap-1 small">
+                        <span class="text-muted me-1">Matched terms:</span>
+                        @foreach (var term in hit.MatchedTerms)
+                        {
+                            <span class="prism-badge prism-badge-cyan">@term</span>
+                        }
+                    </div>
+                </div>
+            </article>
+        }
+    </div>
+}

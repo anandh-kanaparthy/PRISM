@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{8F4B23B3-70E5-40BC-B476-3FC805BF6157}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PRISM.Web", "src\PRISM.Web\PRISM.Web.csproj", "{D94E2D05-6B56-47FE-9354-206EF9A261DD}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{E915D362-19CD-4E5B-818B-D3B2985B6C87}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PRISM.Tests", "tests\PRISM.Tests\PRISM.Tests.csproj", "{1A39FD5F-9C95-4E83-8613-16180A39EEC5}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{D94E2D05-6B56-47FE-9354-206EF9A261DD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D94E2D05-6B56-47FE-9354-206EF9A261DD}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D94E2D05-6B56-47FE-9354-206EF9A261DD}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D94E2D05-6B56-47FE-9354-206EF9A261DD}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1A39FD5F-9C95-4E83-8613-16180A39EEC5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1A39FD5F-9C95-4E83-8613-16180A39EEC5}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1A39FD5F-9C95-4E83-8613-16180A39EEC5}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1A39FD5F-9C95-4E83-8613-16180A39EEC5}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{D94E2D05-6B56-47FE-9354-206EF9A261DD} = {8F4B23B3-70E5-40BC-B476-3FC805BF6157}
+		{1A39FD5F-9C95-4E83-8613-16180A39EEC5} = {E915D362-19CD-4E5B-818B-D3B2985B6C87}
+	EndGlobalSection
+EndGlobal
