@@ -6,16 +6,17 @@ public static partial class TextTokenizer
 {
     private static readonly HashSet<string> StopWords = new(StringComparer.OrdinalIgnoreCase)
     {
-        "a", "an", "and", "are", "as", "at", "be", "been", "being", "but", "by",
-        "can", "could", "did", "do", "does", "doing", "done", "for", "from", "had",
-        "has", "have", "having", "he", "her", "here", "hers", "him", "his", "how",
-        "i", "if", "in", "into", "is", "it", "its", "itself", "just", "me", "more",
-        "most", "my", "no", "nor", "not", "of", "on", "once", "only", "or", "other",
-        "our", "ours", "out", "over", "own", "same", "she", "should", "so", "some",
-        "such", "than", "that", "the", "their", "theirs", "them", "then", "there",
-        "these", "they", "this", "those", "through", "to", "too", "under", "until",
-        "up", "very", "was", "we", "were", "what", "when", "where", "which", "while",
-        "who", "whom", "why", "will", "with", "would", "you", "your", "yours"
+        "a", "about", "an", "and", "are", "as", "at", "be", "been", "being", "but", "by",
+        "can", "could", "describe", "did", "do", "does", "doing", "done", "explain", "for",
+        "from", "give", "had", "has", "have", "having", "he", "her", "here", "hers", "him",
+        "his", "how", "i", "if", "in", "into", "is", "it", "its", "itself", "just", "list",
+        "me", "more", "most", "my", "no", "nor", "not", "of", "on", "once", "only", "or",
+        "other", "our", "ours", "out", "over", "own", "please", "same", "she", "should",
+        "so", "some", "such", "tell", "than", "that", "the", "their", "theirs", "them",
+        "then", "there", "these", "they", "this", "those", "through", "to", "too", "under",
+        "until", "up", "using", "very", "was", "we", "were", "what", "when", "where",
+        "which", "while", "who", "whom", "why", "will", "with", "would", "you", "your",
+        "yours"
     };
 
     public static string NormalizeText(string? input)

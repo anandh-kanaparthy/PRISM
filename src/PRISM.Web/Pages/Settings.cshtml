@@ -40,6 +40,13 @@
     <strong>Security Notice:</strong> This page is restricted to local loopback requests only. Any API keys saved here are encrypted with ASP.NET Core Data Protection on the server and are never stored in SQLite, browser storage, or returned after saving. You may also configure <code>GEMINI_API_KEY</code> / <code>GROQ_API_KEY</code> environment variables or <code>dotnet user-secrets</code>.
 </div>
 
+@if (s.ActiveSelection != "Auto" && !s.ResolvedProvider.HasValue)
+{
+    <div class="alert alert-warning small mb-4" role="alert">
+        <strong>Configuration Mismatch:</strong> Active provider is set to <strong>@s.ActiveSelection</strong>, which currently lacks a valid configuration. Switch to <strong>Auto</strong> or enter a valid API key below.
+    </div>
+}
+
 <form method="post" asp-page-handler="Save">
     <div class="prism-card mb-4">
         <div class="prism-card-body">

@@ -94,7 +94,7 @@ public class DualProviderAnswerService : IDualProviderAnswerService
                 userPrompt,
                 effective.TimeoutSeconds,
                 effective.MaxRetries,
-                MaxOutputTokens: 1200),
+                MaxOutputTokens: 2048),
             cancellationToken);
 
         if (!response.Success || string.IsNullOrWhiteSpace(response.Content))
@@ -121,20 +121,43 @@ public class DualProviderAnswerService : IDualProviderAnswerService
     public Task<ProviderConnectivityResult> TestConnectivityAsync(
         AiProviderKind provider,
         CancellationToken cancellationToken = default)
+        => TestConnectivityAsync(provider, null, null, cancellationToken);
+
+    public Task<ProviderConnectivityResult> TestConnectivityAsync(
+        AiProviderKind provider,
+        string? modelOverride,
+        string? apiKeyOverride,
+        CancellationToken cancellationToken = default)
     {
         var effective = _settingsStore.GetEffectiveSettings();
-        var config = provider == AiProviderKind.Groq ? effective.Groq : effective.Gemini;
+        var baseConfig = provider == AiProviderKind.Groq ? effective.Groq : effective.Gemini;
+
+        var effectiveModel = !string.IsNullOrWhiteSpace(modelOverride) ? modelOverride.Trim() : baseConfig.Model;
+        var effectiveKey = !string.IsNullOrWhiteSpace(apiKeyOverride) ? apiKeyOverride.Trim() : baseConfig.ApiKey;
+        var isConfigured = !string.IsNullOrWhiteSpace(effectiveKey) &&
+                           !string.IsNullOrWhiteSpace(effectiveModel) &&
+                           Uri.TryCreate(baseConfig.BaseUrl, UriKind.Absolute, out _);
+
+        var testConfig = baseConfig with
+        {
+            Model = effectiveModel,
+            ApiKey = effectiveKey,
+            IsConfigured = isConfigured,
+            DiagnosticMessage = string.IsNullOrWhiteSpace(effectiveKey)
+                ? "API key is not configured."
+                : (string.IsNullOrWhiteSpace(effectiveModel) ? "Model identifier is not configured." : null)
+        };
 
         if (!_adapters.TryGetValue(provider, out var adapter))
         {
             return Task.FromResult(new ProviderConnectivityResult(
                 false,
                 provider.ToString(),
-                config.Model,
+                testConfig.Model,
                 0,
                 $"Adapter for {provider} is unavailable."));
         }
 
-        return adapter.TestConnectivityAsync(config, effective.TimeoutSeconds, cancellationToken);
+        return adapter.TestConnectivityAsync(testConfig, effective.TimeoutSeconds, cancellationToken);
     }
 }

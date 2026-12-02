@@ -255,6 +255,60 @@ public class DualProviderAiTests
         Assert.Contains("temporarily unavailable", fallback.Answer);
     }
 
+    [Fact]
+    public async Task GeminiProviderAdapter_ParsesGoogleErrorReasonsAndTestConnectivityUsesOverrides()
+    {
+        var handler = new RecordingHttpMessageHandler((req, _) =>
+        {
+            if (req.RequestUri!.ToString().Contains("bad-model"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound)
+                {
+                    Content = new StringContent("""{"error":{"code":404,"message":"Model not found"}}""", Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (req.Headers.TryGetValues("x-goog-api-key", out var keys) && keys.FirstOrDefault() == "AQ.bad-token-type")
+            {
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                {
+                    Content = new StringContent(
+                        """{"error":{"code":401,"message":"API key not valid.","details":[{"reason":"ACCESS_TOKEN_TYPE_UNSUPPORTED"}]}}""",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"candidates":[{"content":{"parts":[{"text":"OK"}]}}]}""", Encoding.UTF8, "application/json")
+            };
+        });
+
+        using var env = new TempPrismEnvironment();
+        var store = new ProtectedAiSettingsStore(
+            new EphemeralDataProtectionProvider(),
+            new TestOptionsMonitor<AiSettingsOptions>(new AiSettingsOptions { ActiveProvider = "Gemini" }),
+            new TestOptionsMonitor<AiProviderOptions>(new AiProviderOptions()),
+            env.WebHostEnvironment);
+
+        var gemini = new GeminiProviderAdapter(new HttpClient(handler));
+        var service = new DualProviderAnswerService(store, new[] { gemini });
+
+        var badKeyRes = await service.TestConnectivityAsync(AiProviderKind.Gemini, "gemini-2.5-flash", "AQ.bad-token-type");
+        Assert.False(badKeyRes.Success);
+        Assert.Contains("ACCESS_TOKEN_TYPE_UNSUPPORTED", badKeyRes.Message);
+        Assert.Contains("AIza...", badKeyRes.Message);
+
+        var badModelRes = await service.TestConnectivityAsync(AiProviderKind.Gemini, "bad-model", "AIza-valid-test");
+        Assert.False(badModelRes.Success);
+        Assert.Contains("404", badModelRes.Message);
+
+        var okRes = await service.TestConnectivityAsync(AiProviderKind.Gemini, "gemini-2.5-flash", "AIza-valid-test");
+        Assert.True(okRes.Success);
+        Assert.Contains("Connected to Google Gemini", okRes.Message);
+    }
+
     private sealed class StubAdapter : IAiProviderAdapter
     {
         private readonly bool _ok;

@@ -44,4 +44,10 @@ public interface IDualProviderAnswerService : IAnswerGenerationService
     Task<ProviderConnectivityResult> TestConnectivityAsync(
         AiProviderKind provider,
         CancellationToken cancellationToken = default);
+
+    Task<ProviderConnectivityResult> TestConnectivityAsync(
+        AiProviderKind provider,
+        string? modelOverride,
+        string? apiKeyOverride,
+        CancellationToken cancellationToken = default);
 }

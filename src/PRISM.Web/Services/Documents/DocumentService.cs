@@ -366,6 +366,7 @@ public class DocumentService : IDocumentService
             doc.Chunks.Clear();
         }
 
+        doc.FileSize = new FileInfo(fullStoragePath).Length;
         doc.ExtractedText = extraction.ExtractedText;
         doc.PageCount = extraction.PageCount;
 

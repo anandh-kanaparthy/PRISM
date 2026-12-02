@@ -87,7 +87,15 @@ public class SettingsModel : PageModel
             return StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        var result = await _answerService.TestConnectivityAsync(provider, cancellationToken);
+        var modelOverride = provider == AiProviderKind.Gemini ? GeminiModel : GroqModel;
+        var keyOverride = provider == AiProviderKind.Gemini ? GeminiApiKey : GroqApiKey;
+
+        var result = await _answerService.TestConnectivityAsync(
+            provider,
+            modelOverride,
+            keyOverride,
+            cancellationToken);
+
         StatusIsError = !result.Success;
         StatusMessage = result.Message;
         return RedirectToPage();

@@ -180,7 +180,7 @@ public class Bm25SearchService : IKnowledgeSearchService
             if (distinctQueryTerms.Count >= 2)
             {
                 var coverage = matchedTerms.Count / (double)distinctQueryTerms.Count;
-                score *= 0.8 + (0.4 * coverage);
+                score *= 0.5 + (0.7 * coverage);
             }
 
             // Phrase match boost when multi-word query appears contiguously

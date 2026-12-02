@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -75,14 +76,18 @@ public class GeminiProviderAdapter : IAiProviderAdapter
                 request.MaxRetries,
                 cancellationToken);
 
+            var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+
             if (!response.IsSuccessStatusCode)
             {
                 _logger?.LogWarning("Gemini request failed with HTTP {StatusCode} for model {Model}.", (int)response.StatusCode, request.Config.Model);
-                return new ProviderCompletionResponse(false, string.Empty, GroqProviderAdapter.MapHttpFailureReason("Google Gemini", response.StatusCode));
+                return new ProviderCompletionResponse(
+                    false,
+                    string.Empty,
+                    BuildDetailedGeminiError(response.StatusCode, responseBody, request.Config.Model));
             }
 
-            var json = await response.Content.ReadAsStringAsync(cancellationToken);
-            var (text, blockReason) = ExtractGeminiText(json);
+            var (text, blockReason, finishReason) = ExtractGeminiText(responseBody);
             if (!string.IsNullOrWhiteSpace(blockReason) && string.IsNullOrWhiteSpace(text))
             {
                 _logger?.LogWarning("Gemini response blocked ({Reason}) for model {Model}.", blockReason, request.Config.Model);
@@ -91,8 +96,11 @@ public class GeminiProviderAdapter : IAiProviderAdapter
 
             if (string.IsNullOrWhiteSpace(text))
             {
-                _logger?.LogWarning("Gemini returned an empty or unrecognized payload for model {Model}.", request.Config.Model);
-                return new ProviderCompletionResponse(false, string.Empty, "Google Gemini returned an empty or malformed response.");
+                var detail = string.IsNullOrWhiteSpace(finishReason)
+                    ? "Google Gemini returned an empty or malformed response."
+                    : $"Google Gemini returned no output text (finishReason: {finishReason}).";
+                _logger?.LogWarning("Gemini returned empty text for model {Model} (finishReason={FinishReason}).", request.Config.Model, finishReason);
+                return new ProviderCompletionResponse(false, string.Empty, detail);
             }
 
             return new ProviderCompletionResponse(true, text.Trim(), null);
@@ -114,7 +122,7 @@ public class GeminiProviderAdapter : IAiProviderAdapter
         catch (Exception)
         {
             _logger?.LogWarning("Gemini request failed due to a network or transport error.");
-            return new ProviderCompletionResponse(false, string.Empty, "Google Gemini service is temporarily unreachable.");
+            return new ProviderCompletionResponse(false, string.Empty, "Google Gemini service is unreachable due to a network error.");
         }
     }
 
@@ -129,14 +137,15 @@ public class GeminiProviderAdapter : IAiProviderAdapter
         }
 
         var sw = Stopwatch.StartNew();
+        // Use 256 output tokens so Gemini 2.5 reasoning models do not exhaust token budget before emitting text
         var result = await CompleteAsync(
             new ProviderCompletionRequest(
                 config,
-                "Reply concisely.",
+                "Reply concisely in plain text.",
                 "Reply with OK.",
-                Math.Min(timeoutSeconds, 15),
+                Math.Min(timeoutSeconds, 20),
                 MaxRetries: 0,
-                MaxOutputTokens: 16),
+                MaxOutputTokens: 256),
             cancellationToken);
         sw.Stop();
 
@@ -157,7 +166,71 @@ public class GeminiProviderAdapter : IAiProviderAdapter
         return $"{trimmed}/models/{Uri.EscapeDataString(cleanModel)}:generateContent";
     }
 
-    private static (string? Text, string? BlockReason) ExtractGeminiText(string json)
+    private static string BuildDetailedGeminiError(HttpStatusCode statusCode, string responseBody, string model)
+    {
+        var (apiMessage, errorReason) = TryExtractGoogleError(responseBody);
+
+        return statusCode switch
+        {
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
+                string.Equals(errorReason, "ACCESS_TOKEN_TYPE_UNSUPPORTED", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(errorReason, "API_KEY_INVALID", StringComparison.OrdinalIgnoreCase)
+                    ? $"Google Gemini rejected the API key (HTTP {(int)statusCode}: {errorReason}). Enter a valid Google AI Studio API key (starts with 'AIza...') in Settings."
+                    : $"Google Gemini authentication/permission failed (HTTP {(int)statusCode}){(string.IsNullOrWhiteSpace(apiMessage) ? string.Empty : $": {apiMessage}")}",
+            HttpStatusCode.BadRequest =>
+                $"Google Gemini rejected the request or model '{model}' (HTTP 400){(string.IsNullOrWhiteSpace(apiMessage) ? string.Empty : $": {apiMessage}")}",
+            HttpStatusCode.NotFound =>
+                $"Google Gemini model '{model}' was not found on the configured API version (HTTP 404). Try 'gemini-2.5-flash'.",
+            HttpStatusCode.TooManyRequests =>
+                "Google Gemini rate limit or quota exceeded (HTTP 429). Please wait and retry or verify your quota.",
+            HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable =>
+                $"Google Gemini server error (HTTP {(int)statusCode}). Please retry shortly.",
+            _ =>
+                $"Google Gemini returned HTTP {(int)statusCode}{(string.IsNullOrWhiteSpace(apiMessage) ? string.Empty : $": {apiMessage}")}"
+        };
+    }
+
+    private static (string? Message, string? Reason) TryExtractGoogleError(string responseBody)
+    {
+        if (string.IsNullOrWhiteSpace(responseBody))
+        {
+            return (null, null);
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(responseBody);
+            if (!doc.RootElement.TryGetProperty("error", out var errorObj))
+            {
+                return (null, null);
+            }
+
+            string? message = errorObj.TryGetProperty("message", out var msgElem) && msgElem.ValueKind == JsonValueKind.String
+                ? msgElem.GetString()
+                : null;
+
+            string? reason = null;
+            if (errorObj.TryGetProperty("details", out var details) && details.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var detail in details.EnumerateArray())
+                {
+                    if (detail.TryGetProperty("reason", out var reasonElem) && reasonElem.ValueKind == JsonValueKind.String)
+                    {
+                        reason = reasonElem.GetString();
+                        if (!string.IsNullOrWhiteSpace(reason)) break;
+                    }
+                }
+            }
+
+            return (message, reason);
+        }
+        catch
+        {
+            return (null, null);
+        }
+    }
+
+    private static (string? Text, string? BlockReason, string? FinishReason) ExtractGeminiText(string json)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -174,15 +247,19 @@ public class GeminiProviderAdapter : IAiProviderAdapter
             candidates.ValueKind != JsonValueKind.Array ||
             candidates.GetArrayLength() == 0)
         {
-            return (null, blockReason);
+            return (null, blockReason, null);
         }
 
         var first = candidates[0];
+        string? finishReason = first.TryGetProperty("finishReason", out var fr) && fr.ValueKind == JsonValueKind.String
+            ? fr.GetString()
+            : null;
+
         if (!first.TryGetProperty("content", out var content) ||
             !content.TryGetProperty("parts", out var parts) ||
             parts.ValueKind != JsonValueKind.Array)
         {
-            return (null, blockReason);
+            return (null, blockReason, finishReason);
         }
 
         var sb = new StringBuilder();
@@ -200,6 +277,8 @@ public class GeminiProviderAdapter : IAiProviderAdapter
         }
 
         var combined = sb.ToString();
-        return string.IsNullOrWhiteSpace(combined) ? (null, blockReason) : (combined, blockReason);
+        return string.IsNullOrWhiteSpace(combined)
+            ? (null, blockReason, finishReason)
+            : (combined, blockReason, finishReason);
     }
 }

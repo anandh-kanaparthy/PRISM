@@ -80,8 +80,12 @@ public class AskKnowledgeService : IAskKnowledgeService
 
         var searchResult = await _searchService.SearchAsync(trimmedQuestion, maxPassages, cancellationToken);
 
+        var distinctQueryTerms = TextTokenizer.Tokenize(trimmedQuestion, removeStopWords: true)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
         // Select bounded evidence once so synthesis, saved QuerySources, and UI citations match 1:1
-        var boundedEvidence = SelectBoundedEvidence(searchResult.Hits, maxChars);
+        var boundedEvidence = SelectBoundedEvidence(searchResult.Hits, distinctQueryTerms, maxChars);
 
         var generation = await _answerService.GenerateAnswerAsync(
             trimmedQuestion,
@@ -209,15 +213,38 @@ public class AskKnowledgeService : IAskKnowledgeService
 
     private static List<RetrievedPassage> SelectBoundedEvidence(
         IReadOnlyList<SearchHit> hits,
+        IReadOnlyList<string> queryTerms,
         int maxContextCharacters)
     {
         var selected = new List<RetrievedPassage>();
+        if (hits.Count == 0)
+        {
+            return selected;
+        }
+
+        var topScore = hits[0].Score;
+
+        // Avoid treating a single weak generic-word hit (e.g. "documents") on a multi-term absent question as valid evidence
+        if (queryTerms.Count >= 4 && topScore < 0.65 && hits.All(h => h.MatchedTerms.Count <= 1))
+        {
+            return selected;
+        }
+
+        var minScoreThreshold = hits.Count > 1 && topScore > 1.5
+            ? Math.Max(0.45, topScore * 0.35)
+            : 0.0;
+
         var budget = Math.Max(1000, maxContextCharacters);
         var used = 0;
 
         for (var i = 0; i < hits.Count; i++)
         {
             var hit = hits[i];
+            if (i > 0 && hit.Score < minScoreThreshold)
+            {
+                continue;
+            }
+
             var approxBlockLength = hit.DocumentName.Length + hit.FullContent.Length + 64;
             if (used + approxBlockLength > budget && selected.Count > 0)
             {

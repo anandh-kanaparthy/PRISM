@@ -234,6 +234,58 @@ public class AskKnowledgeAndAiTests
         Assert.Contains("24 days of paid annual leave", preservedSrc.Excerpt);
     }
 
+    [Fact]
+    public async Task AskKnowledge_QuestionAboutPrismExcludesWeakUnrelatedCompanyPolicyNoise()
+    {
+        using var env = new TempPrismEnvironment();
+        var storageOptions = Microsoft.Extensions.Options.Options.Create(new StorageOptions
+        {
+            UploadDirectory = env.UploadDirectory,
+            MaxFileSizeBytes = 10 * 1024 * 1024
+        });
+        var docService = new DocumentService(
+            env.DbContext,
+            new FileValidationService(storageOptions),
+            new PdfTextExtractor(),
+            new DocxTextExtractor(),
+            new PlainTextExtractor(),
+            new TesseractOcrService(Microsoft.Extensions.Options.Options.Create(new OcrOptions { Enabled = false })),
+            new TextChunker(),
+            storageOptions,
+            env.WebHostEnvironment);
+
+        var prismDoc = env.CreateSampleTxt(
+            "PRISM KNOWLEDGE DOCUMENT.txt",
+            "PRISM is an AI-powered document intelligence hub built with .NET 8 and SQLite. Its document intelligence workflow handles upload, extraction, chunking, BM25 indexing, and Gemini synthesis.");
+        var policyDoc = env.CreateSampleTxt(
+            "COMPANY POLICY.txt",
+            "COMPANY POLICY DOCUMENT. Employees receive 18 days of paid annual leave and must submit requests 3 working days in advance.");
+
+        await using (var s1 = File.OpenRead(prismDoc)) await docService.UploadAndProcessAsync("PRISM KNOWLEDGE DOCUMENT.txt", s1, s1.Length);
+        await using (var s2 = File.OpenRead(policyDoc)) await docService.UploadAndProcessAsync("COMPANY POLICY.txt", s2, s2.Length);
+
+        var aiOptions = Microsoft.Extensions.Options.Options.Create(new AiProviderOptions { Enabled = false });
+        var askService = new AskKnowledgeService(
+            env.DbContext,
+            new Bm25SearchService(env.DbContext),
+            new OpenAiCompatibleAnswerService(new HttpClient(), aiOptions),
+            aiOptions);
+
+        var prismQuery = await askService.AskAsync("What is PRISM, what are its main capabilities, and how does its document intelligence workflow operate?");
+        Assert.True(prismQuery.Success);
+        var onlyPrismSource = Assert.Single(prismQuery.Entry!.Sources);
+        Assert.Equal("PRISM KNOWLEDGE DOCUMENT.txt", onlyPrismSource.DocumentName);
+
+        var policyQuery = await askService.AskAsync("Summarize the company policies documented in my uploaded Company Policy document.");
+        Assert.True(policyQuery.Success);
+        var onlyPolicySource = Assert.Single(policyQuery.Entry!.Sources);
+        Assert.Equal("COMPANY POLICY.txt", onlyPolicySource.DocumentName);
+
+        var absentQuery = await askService.AskAsync("What is the exact capital city of Atlantis according to my documents?");
+        Assert.True(absentQuery.Success);
+        Assert.Empty(absentQuery.Entry!.Sources);
+    }
+
     private sealed class StubHttpMessageHandler : HttpMessageHandler
     {
         private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;
