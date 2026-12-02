@@ -66,6 +66,18 @@
             {
                 <a asp-page="/Documents" class="btn btn-primary btn-sm mt-2">Upload Documents to Index</a>
             }
+            else if (Model.RecentSearches.Count > 0)
+            {
+                <div class="mt-3 d-flex flex-wrap justify-content-center align-items-center gap-2">
+                    <span class="small text-muted">Recent searches:</span>
+                    @foreach (var item in Model.RecentSearches)
+                    {
+                        <a asp-page="/Search" asp-route-q="@item.Query" class="prism-prompt-chip text-decoration-none">
+                            @item.Query
+                        </a>
+                    }
+                </div>
+            }
         </div>
     </div>
 }

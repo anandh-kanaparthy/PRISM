@@ -14,13 +14,14 @@ public record AskQuestionResponse(
 
 public record QuerySourceDto(
     int SourceNumber,
-    int DocumentChunkId,
+    int? DocumentChunkId,
     int DocumentId,
     string DocumentName,
     int ChunkIndex,
     int? PageNumber,
     double RelevanceScore,
-    string Excerpt);
+    string Excerpt,
+    bool IsSourceAvailable);
 
 public record QueryHistoryDto(
     int Id,
@@ -73,21 +74,12 @@ public class AskKnowledgeService : IAskKnowledgeService
         var maxPassages = Math.Clamp(_aiOptions.MaxContextPassages, 1, 10);
         var searchResult = await _searchService.SearchAsync(trimmedQuestion, maxPassages, cancellationToken);
 
-        var retrievedPassages = searchResult.Hits
-            .Select((hit, index) => new RetrievedPassage(
-                index + 1,
-                hit.ChunkId,
-                hit.DocumentId,
-                hit.DocumentName,
-                hit.ChunkIndex,
-                hit.PageNumber,
-                hit.Score,
-                hit.FullContent))
-            .ToList();
+        // Select bounded evidence once so synthesis, saved QuerySources, and UI citations match 1:1
+        var boundedEvidence = SelectBoundedEvidence(searchResult.Hits, _aiOptions.MaxContextCharacters);
 
         var generation = await _answerService.GenerateAnswerAsync(
             trimmedQuestion,
-            retrievedPassages,
+            boundedEvidence,
             cancellationToken);
 
         var history = new QueryHistory
@@ -99,14 +91,21 @@ public class AskKnowledgeService : IAskKnowledgeService
             CreatedAt = DateTime.UtcNow
         };
 
-        for (var i = 0; i < retrievedPassages.Count; i++)
+        for (var i = 0; i < boundedEvidence.Count; i++)
         {
-            var passage = retrievedPassages[i];
+            var passage = boundedEvidence[i];
+            var excerpt = BuildExcerpt(passage.Content);
+
             history.Sources.Add(new QuerySource
             {
                 DocumentChunkId = passage.ChunkId,
                 RelevanceScore = passage.RelevanceScore,
-                Rank = i + 1
+                Rank = i + 1,
+                DocumentIdSnapshot = passage.DocumentId,
+                DocumentNameSnapshot = passage.DocumentName,
+                ChunkIndexSnapshot = passage.ChunkIndex,
+                PageNumberSnapshot = passage.PageNumber,
+                ExcerptSnapshot = excerpt
             });
         }
 
@@ -120,7 +119,7 @@ public class AskKnowledgeService : IAskKnowledgeService
             history.AnswerMode,
             history.ModelUsed,
             history.CreatedAt,
-            retrievedPassages.Select(p => new QuerySourceDto(
+            boundedEvidence.Select(p => new QuerySourceDto(
                 p.SourceNumber,
                 p.ChunkId,
                 p.DocumentId,
@@ -128,7 +127,8 @@ public class AskKnowledgeService : IAskKnowledgeService
                 p.ChunkIndex,
                 p.PageNumber,
                 p.RelevanceScore,
-                BuildExcerpt(p.Content))).ToList());
+                BuildExcerpt(p.Content),
+                IsSourceAvailable: true)).ToList());
 
         return new AskQuestionResponse(true, null, dto);
     }
@@ -153,12 +153,17 @@ public class AskKnowledgeService : IAskKnowledgeService
                     {
                         s.Rank,
                         s.DocumentChunkId,
-                        s.DocumentChunk.DocumentId,
-                        DocumentName = s.DocumentChunk.Document.OriginalFileName,
-                        s.DocumentChunk.ChunkIndex,
-                        s.DocumentChunk.PageNumber,
-                        s.RelevanceScore,
-                        s.DocumentChunk.Content
+                        LiveDocumentId = s.DocumentChunk != null ? (int?)s.DocumentChunk.DocumentId : null,
+                        LiveDocumentName = s.DocumentChunk != null ? s.DocumentChunk.Document.OriginalFileName : null,
+                        LiveChunkIndex = s.DocumentChunk != null ? (int?)s.DocumentChunk.ChunkIndex : null,
+                        LivePageNumber = s.DocumentChunk != null ? s.DocumentChunk.PageNumber : null,
+                        LiveContent = s.DocumentChunk != null ? s.DocumentChunk.Content : null,
+                        s.DocumentIdSnapshot,
+                        s.DocumentNameSnapshot,
+                        s.ChunkIndexSnapshot,
+                        s.PageNumberSnapshot,
+                        s.ExcerptSnapshot,
+                        s.RelevanceScore
                     })
                     .ToList()
             })
@@ -174,12 +179,13 @@ public class AskKnowledgeService : IAskKnowledgeService
             q.Sources.Select(s => new QuerySourceDto(
                 s.Rank,
                 s.DocumentChunkId,
-                s.DocumentId,
-                s.DocumentName,
-                s.ChunkIndex,
-                s.PageNumber,
+                s.LiveDocumentId ?? s.DocumentIdSnapshot,
+                !string.IsNullOrWhiteSpace(s.LiveDocumentName) ? s.LiveDocumentName : s.DocumentNameSnapshot,
+                s.LiveChunkIndex ?? s.ChunkIndexSnapshot,
+                s.LivePageNumber ?? s.PageNumberSnapshot,
                 s.RelevanceScore,
-                BuildExcerpt(s.Content))).ToList())).ToList();
+                !string.IsNullOrWhiteSpace(s.LiveContent) ? BuildExcerpt(s.LiveContent) : s.ExcerptSnapshot,
+                s.DocumentChunkId.HasValue && s.LiveDocumentId.HasValue)).ToList())).ToList();
     }
 
     public async Task<bool> ClearHistoryAsync(CancellationToken cancellationToken = default)
@@ -193,6 +199,38 @@ public class AskKnowledgeService : IAskKnowledgeService
         _db.QueryHistories.RemoveRange(all);
         await _db.SaveChangesAsync(cancellationToken);
         return true;
+    }
+
+    private static List<RetrievedPassage> SelectBoundedEvidence(
+        IReadOnlyList<SearchHit> hits,
+        int maxContextCharacters)
+    {
+        var selected = new List<RetrievedPassage>();
+        var budget = Math.Max(1000, maxContextCharacters);
+        var used = 0;
+
+        for (var i = 0; i < hits.Count; i++)
+        {
+            var hit = hits[i];
+            var approxBlockLength = hit.DocumentName.Length + hit.FullContent.Length + 64;
+            if (used + approxBlockLength > budget && selected.Count > 0)
+            {
+                break;
+            }
+
+            selected.Add(new RetrievedPassage(
+                selected.Count + 1,
+                hit.ChunkId,
+                hit.DocumentId,
+                hit.DocumentName,
+                hit.ChunkIndex,
+                hit.PageNumber,
+                hit.Score,
+                hit.FullContent));
+            used += approxBlockLength;
+        }
+
+        return selected;
     }
 
     private static string BuildExcerpt(string content, int maxLength = 420)

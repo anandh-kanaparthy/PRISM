@@ -57,7 +57,9 @@
             <div>
                 <div class="prism-stat-label">Processed &amp; Indexed</div>
                 <div class="prism-stat-value">@Model.Stats.ProcessedDocuments</div>
-                <div class="small text-muted">Ready for search &amp; Q&amp;A</div>
+                <div class="small text-muted">
+                    @Model.Stats.FailedDocuments failed &middot; @Model.Stats.TextUnavailableDocuments preview-only
+                </div>
             </div>
             <div class="prism-stat-icon prism-icon-green">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -103,7 +105,7 @@
     </div>
 </div>
 
-<div class="row g-4">
+<div class="row g-4 mb-4">
     <div class="col-12 col-lg-7">
         <div class="prism-card h-100">
             <div class="prism-card-body">
@@ -129,13 +131,12 @@
                 else
                 {
                     <div class="table-responsive">
-                        <table class="table align-middle mb-0">
+                        <table class="table table-sm align-middle mb-0">
                             <thead class="table-light">
                                 <tr class="small text-muted text-uppercase">
                                     <th>Document</th>
                                     <th>Status</th>
-                                    <th>Passages</th>
-                                    <th>Uploaded</th>
+                                    <th class="text-center">Passages</th>
                                     <th class="text-end">Action</th>
                                 </tr>
                             </thead>
@@ -144,11 +145,11 @@
                                 {
                                     <tr>
                                         <td>
-                                            <div class="fw-semibold text-truncate" style="max-width: 220px;" title="@doc.OriginalFileName">
+                                            <div class="fw-semibold text-truncate" style="max-width: 210px;" title="@doc.OriginalFileName">
                                                 @doc.OriginalFileName
                                             </div>
                                             <div class="small text-muted">
-                                                @doc.FileExtension.TrimStart('.').ToUpperInvariant() · @IndexModel.FormatBytes(doc.FileSize)
+                                                @doc.FileExtension.TrimStart('.').ToUpperInvariant() · @IndexModel.FormatBytes(doc.FileSize) · @doc.UploadedAt.ToLocalTime().ToString("MMM d, HH:mm")
                                             </div>
                                         </td>
                                         <td>
@@ -165,8 +166,7 @@
                                                 <span class="prism-badge prism-badge-danger">Failed</span>
                                             }
                                         </td>
-                                        <td class="small fw-medium">@doc.ChunkCount</td>
-                                        <td class="small text-muted">@doc.UploadedAt.ToLocalTime().ToString("MMM d, HH:mm")</td>
+                                        <td class="small fw-medium text-center">@doc.ChunkCount</td>
                                         <td class="text-end">
                                             <a asp-page="/Documents" asp-route-viewId="@doc.Id" class="btn btn-sm btn-light border">Inspect</a>
                                         </td>
@@ -235,13 +235,75 @@
                             <span class="fw-medium text-primary">Retrieval-Only Fallback</span>
                         }
                     </div>
-                    <div class="d-flex justify-content-between py-1">
-                        <span class="text-muted">Image OCR (Tesseract)</span>
+                    <div class="d-flex justify-content-between py-1 border-bottom">
+                        <span class="text-muted">Image &amp; Scanned PDF OCR</span>
                         <span class="fw-medium @(Model.IsOcrAvailable ? "text-success" : "text-secondary")">
-                            @(Model.IsOcrAvailable ? "Configured & Ready" : "Not Installed (Preview Only)")
+                            @(Model.IsOcrAvailable ? "Tesseract Ready" : "Not Installed (Preview Only)")
                         </span>
                     </div>
+                    <div class="d-flex justify-content-between py-1">
+                        <span class="text-muted">Database Persistence</span>
+                        <span class="fw-medium text-success">SQLite Connected</span>
+                    </div>
                 </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-12 col-lg-6">
+        <div class="prism-card h-100">
+            <div class="prism-card-body">
+                <div class="d-flex align-items-center justify-content-between mb-3">
+                    <h2 class="h6 fw-bold text-uppercase text-muted mb-0">Recent Searches</h2>
+                    <a asp-page="/Search" class="btn btn-sm btn-outline-primary">Open Search</a>
+                </div>
+                @if (Model.RecentSearches.Count == 0)
+                {
+                    <p class="small text-muted mb-0">No searches recorded yet. Run a query on the Search page to build quick history.</p>
+                }
+                else
+                {
+                    <div class="list-group list-group-flush">
+                        @foreach (var s in Model.RecentSearches)
+                        {
+                            <a asp-page="/Search" asp-route-q="@s.Query" class="list-group-item list-group-item-action px-0 d-flex justify-content-between align-items-center">
+                                <span class="text-truncate me-2 fw-medium">@s.Query</span>
+                                <span class="prism-badge prism-badge-neutral">@s.ResultCount hit(s)</span>
+                            </a>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-6">
+        <div class="prism-card h-100">
+            <div class="prism-card-body">
+                <div class="d-flex align-items-center justify-content-between mb-3">
+                    <h2 class="h6 fw-bold text-uppercase text-muted mb-0">Recent Questions</h2>
+                    <a asp-page="/Ask" class="btn btn-sm btn-outline-primary">Ask Knowledge</a>
+                </div>
+                @if (Model.RecentQuestions.Count == 0)
+                {
+                    <p class="small text-muted mb-0">No questions asked yet. Ask a question to view grounded answers and source references.</p>
+                }
+                else
+                {
+                    <div class="list-group list-group-flush">
+                        @foreach (var q in Model.RecentQuestions)
+                        {
+                            <a asp-page="/Ask" class="list-group-item list-group-item-action px-0 d-flex justify-content-between align-items-center">
+                                <span class="text-truncate me-2 fw-medium">@q.Question</span>
+                                <span class="prism-badge @(q.AnswerMode == AnswerMode.AiGenerated ? "prism-badge-success" : "prism-badge-primary")">
+                                    @q.Sources.Count source(s)
+                                </span>
+                            </a>
+                        }
+                    </div>
+                }
             </div>
         </div>
     </div>

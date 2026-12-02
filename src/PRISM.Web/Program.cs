@@ -49,7 +49,9 @@ builder.Services.AddScoped<IPlainTextExtractor, PlainTextExtractor>();
 builder.Services.AddSingleton<IOcrService, TesseractOcrService>();
 builder.Services.AddSingleton<ITextChunker, TextChunker>();
 builder.Services.AddScoped<IDocumentService, DocumentService>();
+builder.Services.AddSingleton<ISearchReranker, LexicalOnlySearchReranker>();
 builder.Services.AddScoped<IKnowledgeSearchService, Bm25SearchService>();
+builder.Services.AddScoped<ISearchHistoryService, SearchHistoryService>();
 
 builder.Services.AddHttpClient<IAnswerGenerationService, OpenAiCompatibleAnswerService>();
 builder.Services.AddScoped<IAskKnowledgeService, AskKnowledgeService>();
@@ -59,7 +61,7 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<PrismDbContext>();
-    db.Database.EnsureCreated();
+    await PrismDatabaseMigrator.EnsureInitializedAndMigratedAsync(db);
 }
 
 if (!app.Environment.IsDevelopment())
@@ -67,6 +69,14 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error");
     app.UseHsts();
 }
+
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    context.Response.Headers["Referrer-Policy"] = "same-origin";
+    context.Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
+    await next();
+});
 
 app.UseStaticFiles();
 app.UseRouting();

@@ -150,6 +150,88 @@ public class AskKnowledgeAndAiTests
         Assert.Equal(AnswerMode.RetrievalOnly, fallbackResult.Mode);
         Assert.Null(fallbackResult.ModelUsed);
         Assert.Contains("HTTP 401", fallbackResult.Answer);
+
+        // Malformed JSON mock -> clean fallback
+        var badJsonHandler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{not-json", Encoding.UTF8, "application/json")
+        });
+        var badJsonService = new OpenAiCompatibleAnswerService(new HttpClient(badJsonHandler), options);
+        var badJsonResult = await badJsonService.GenerateAnswerAsync("What ranking does PRISM use?", passages);
+        Assert.Equal(AnswerMode.RetrievalOnly, badJsonResult.Mode);
+        Assert.Contains("invalid JSON", badJsonResult.Answer);
+    }
+
+    [Fact]
+    public void CitationValidator_FlagsOutOfRangeSourceCitations()
+    {
+        var check = CitationValidator.ValidateAndSanitize(
+            "Confirmed by [Source 1], whereas [Source 7] does not exist.",
+            availableSourceCount: 2);
+
+        Assert.True(check.HadInvalidCitations);
+        Assert.Contains(7, check.InvalidSourceNumbers);
+        Assert.Contains("[Source 1]", check.ValidatedAnswer);
+        Assert.DoesNotContain("[Source 7]", check.ValidatedAnswer);
+        Assert.Contains("[Unverified Source]", check.ValidatedAnswer);
+    }
+
+    [Fact]
+    public async Task AskKnowledge_NoResultAndDeletedDocumentPreserveIntegrity()
+    {
+        using var env = new TempPrismEnvironment();
+        var storageOptions = Microsoft.Extensions.Options.Options.Create(new StorageOptions
+        {
+            UploadDirectory = env.UploadDirectory,
+            MaxFileSizeBytes = 10 * 1024 * 1024
+        });
+        var docService = new DocumentService(
+            env.DbContext,
+            new FileValidationService(storageOptions),
+            new PdfTextExtractor(),
+            new DocxTextExtractor(),
+            new PlainTextExtractor(),
+            new TesseractOcrService(Microsoft.Extensions.Options.Options.Create(new OcrOptions { Enabled = false })),
+            new TextChunker(),
+            storageOptions,
+            env.WebHostEnvironment);
+
+        var txtPath = env.CreateSampleTxt("leave_policy.txt", "Employees receive 24 days of paid annual leave per calendar year.");
+        await using (var s = File.OpenRead(txtPath))
+        {
+            await docService.UploadAndProcessAsync("leave_policy.txt", s, s.Length);
+        }
+
+        var aiOptions = Microsoft.Extensions.Options.Options.Create(new AiProviderOptions { Enabled = false });
+        var askService = new AskKnowledgeService(
+            env.DbContext,
+            new Bm25SearchService(env.DbContext),
+            new OpenAiCompatibleAnswerService(new HttpClient(), aiOptions),
+            aiOptions);
+
+        // 1. Question with absent answer
+        var absent = await askService.AskAsync("What is the Mars mining budget?");
+        Assert.True(absent.Success);
+        Assert.Empty(absent.Entry!.Sources);
+        Assert.Contains("No matching passages were found", absent.Entry.Answer);
+
+        // 2. Question with answer, then delete source document -> snapshot citation must remain!
+        var answered = await askService.AskAsync("How many days of annual leave do employees receive?");
+        Assert.True(answered.Success);
+        var src = Assert.Single(answered.Entry!.Sources);
+        Assert.True(src.IsSourceAvailable);
+        Assert.Equal("leave_policy.txt", src.DocumentName);
+
+        var docId = src.DocumentId;
+        Assert.True(await docService.DeleteAsync(docId));
+
+        var history = await askService.GetRecentHistoryAsync();
+        var savedEntry = history.First(h => h.Id == answered.Entry.Id);
+        var preservedSrc = Assert.Single(savedEntry.Sources);
+        Assert.False(preservedSrc.IsSourceAvailable);
+        Assert.Null(preservedSrc.DocumentChunkId);
+        Assert.Equal("leave_policy.txt", preservedSrc.DocumentName);
+        Assert.Contains("24 days of paid annual leave", preservedSrc.Excerpt);
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler

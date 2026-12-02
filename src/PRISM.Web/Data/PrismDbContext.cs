@@ -13,6 +13,7 @@ public class PrismDbContext : DbContext
     public DbSet<DocumentChunk> DocumentChunks => Set<DocumentChunk>();
     public DbSet<QueryHistory> QueryHistories => Set<QueryHistory>();
     public DbSet<QuerySource> QuerySources => Set<QuerySource>();
+    public DbSet<SearchHistory> SearchHistories => Set<SearchHistory>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -59,11 +60,22 @@ public class PrismDbContext : DbContext
         modelBuilder.Entity<QuerySource>(entity =>
         {
             entity.HasKey(s => s.Id);
+            entity.Property(s => s.DocumentNameSnapshot).IsRequired().HasMaxLength(260);
+            entity.Property(s => s.ExcerptSnapshot).IsRequired().HasMaxLength(1000);
+            entity.HasIndex(s => new { s.QueryHistoryId, s.Rank });
 
             entity.HasOne(s => s.DocumentChunk)
                 .WithMany(c => c.QuerySources)
                 .HasForeignKey(s => s.DocumentChunkId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<SearchHistory>(entity =>
+        {
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.Query).IsRequired().HasMaxLength(300);
+            entity.HasIndex(s => s.SearchedAt);
         });
     }
 }

@@ -24,6 +24,30 @@ public record SearchResponse(
     int TotalIndexedChunks,
     IReadOnlyList<SearchHit> Hits);
 
+/// <summary>
+/// Optional extension point for hybrid/semantic reranking of BM25 candidate hits.
+/// Default implementation preserves BM25 lexical ordering without external models.
+/// </summary>
+public interface ISearchReranker
+{
+    bool IsSemanticRerankingEnabled { get; }
+    Task<IReadOnlyList<SearchHit>> RerankAsync(
+        string query,
+        IReadOnlyList<SearchHit> candidates,
+        CancellationToken cancellationToken = default);
+}
+
+public sealed class LexicalOnlySearchReranker : ISearchReranker
+{
+    public bool IsSemanticRerankingEnabled => false;
+
+    public Task<IReadOnlyList<SearchHit>> RerankAsync(
+        string query,
+        IReadOnlyList<SearchHit> candidates,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(candidates);
+}
+
 public interface IKnowledgeSearchService
 {
     Task<SearchResponse> SearchAsync(string query, int maxResults = 20, CancellationToken cancellationToken = default);
@@ -35,10 +59,12 @@ public class Bm25SearchService : IKnowledgeSearchService
     private const double B = 0.75;
 
     private readonly PrismDbContext _db;
+    private readonly ISearchReranker _reranker;
 
-    public Bm25SearchService(PrismDbContext db)
+    public Bm25SearchService(PrismDbContext db, ISearchReranker? reranker = null)
     {
         _db = db;
+        _reranker = reranker ?? new LexicalOnlySearchReranker();
     }
 
     public async Task<SearchResponse> SearchAsync(string query, int maxResults = 20, CancellationToken cancellationToken = default)
@@ -126,6 +152,13 @@ public class Bm25SearchService : IKnowledgeSearchService
                 continue;
             }
 
+            // Multi-term query coordination factor: favor passages matching a higher proportion of distinct query terms
+            if (distinctQueryTerms.Count >= 2)
+            {
+                var coverage = matchedTerms.Count / (double)distinctQueryTerms.Count;
+                score *= 0.8 + (0.4 * coverage);
+            }
+
             // Phrase match boost when multi-word query appears contiguously
             if (distinctQueryTerms.Count >= 2 &&
                 !string.IsNullOrWhiteSpace(normalizedPhrase) &&
@@ -163,7 +196,11 @@ public class Bm25SearchService : IKnowledgeSearchService
             .Take(Math.Clamp(maxResults, 1, 100))
             .ToList();
 
-        return new SearchResponse(query.Trim(), chunks.Count, ranked);
+        var finalHits = _reranker.IsSemanticRerankingEnabled && ranked.Count > 1
+            ? await _reranker.RerankAsync(query.Trim(), ranked, cancellationToken)
+            : ranked;
+
+        return new SearchResponse(query.Trim(), chunks.Count, finalHits);
     }
 
     public static IReadOnlyList<SnippetSegment> BuildHighlightedSnippet(

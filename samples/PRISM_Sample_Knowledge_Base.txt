@@ -1,0 +1,10 @@
+PRISM Sample Knowledge Base — Distributed Systems & Information Retrieval Notes
+
+Section 1: Information Retrieval and BM25 Ranking
+Best Matching 25 (BM25) is a probabilistic ranking function used by search engines to estimate the relevance of documents to a search query. Unlike simple keyword counting, BM25 applies diminishing returns to repeated term frequency (controlled by parameter k1) and normalizes scores by document length relative to the average document length in the collection (controlled by parameter b). PRISM configures k1 = 1.5 and b = 0.75, combined with stop-word filtering, multi-term coordination weighting, and a phrase proximity bonus.
+
+Section 2: Passage Chunking and Traceable Citations
+To keep search results focused and fit within bounded context windows, extracted document text is segmented into overlapping passages of approximately 450 words with a 60-word overlap between consecutive chunks. For PDF files, PRISM tracks the exact 1-based page number of each chunk so citations point directly to the page and passage index.
+
+Section 3: Grounded Question Answering and Fallback Strategy
+PRISM separates passage retrieval from answer synthesis. In Retrieval-Only mode, no external API credentials are required: PRISM retrieves the highest-scoring passages from SQLite and constructs a deterministic evidence summary citing [Source N]. When an OpenAI-compatible provider is optionally configured, PRISM validates that every cited [Source N] corresponds to an actual retrieved passage and never fabricates unsupported claims.

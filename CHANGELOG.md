@@ -2,6 +2,16 @@
 
 All notable changes to PRISM are documented in this file.
 
+## [1.1.0] - 2026-12-02
+
+### Added
+- **Citation Snapshot Integrity & Validation**: Added immutable citation snapshot columns to `QuerySource` (`DocumentIdSnapshot`, `DocumentNameSnapshot`, `ChunkIndexSnapshot`, `PageNumberSnapshot`, `ExcerptSnapshot`) with `ON DELETE SET NULL`, `PrismDatabaseMigrator` for backward-compatible SQLite upgrades, bounded evidence selection in `AskKnowledgeService`, and `CitationValidator` to guard against out-of-range `[Source N]` references.
+- **Scanned PDF Optional OCR**: Extended `PdfTextExtractor` and `TesseractOcrService` (`ExtractTextFromImageBytesAsync`) to OCR embedded images on PDF pages lacking selectable text when Tesseract is available, while preserving `TextUnavailable` status when OCR is absent.
+- **Dashboard Activity & Document Filtering**: Added `SearchHistory` persistence (`SearchHistoryService`), Recent Searches and Recent Questions cards plus Failed/Preview-Only counts on the Dashboard, and filename/type/status filtering on `/Documents`.
+- **Hybrid Search Extension Point**: Added `ISearchReranker` (`LexicalOnlySearchReranker` default) and multi-term coordination weighting in `Bm25SearchService`.
+- **Sample Document & Guides**: Added `samples/PRISM_Sample_Knowledge_Base.txt`, `docs/DEMONSTRATION_GUIDE.md`, and `docs/TROUBLESHOOTING.md`.
+- **Security Headers & Expanded Tests**: Added `X-Content-Type-Options`, `Referrer-Policy`, and `X-Frame-Options` headers plus 6 new xUnit tests covering legacy DB migration, citation preservation on deletion, citation validation, scanned PDF OCR fallback, corrupted files, and search history.
+
 ## [1.0.1] - 2026-12-01
 
 ### Added

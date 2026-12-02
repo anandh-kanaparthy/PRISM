@@ -164,12 +164,28 @@
 
 <div class="prism-card">
     <div class="prism-card-body">
-        <div class="d-flex align-items-center justify-content-between mb-3">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
             <h2 class="h5 fw-bold mb-0">Document Collection (@Model.Documents.Count)</h2>
-            @if (Model.Documents.Count > 0)
-            {
-                <a asp-page="/Search" class="btn btn-sm btn-outline-primary">Search Collection</a>
-            }
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <form method="get" class="d-flex align-items-center gap-1">
+                    <input type="search"
+                           name="filter"
+                           value="@Model.Filter"
+                           class="form-control form-control-sm"
+                           style="min-width: 215px;"
+                           placeholder="Filter by name, type, status..."
+                           aria-label="Filter documents" />
+                    <button type="submit" class="btn btn-sm btn-light border">Filter</button>
+                    @if (!string.IsNullOrWhiteSpace(Model.Filter))
+                    {
+                        <a asp-page="/Documents" class="btn btn-sm btn-outline-secondary">Reset</a>
+                    }
+                </form>
+                @if (Model.Documents.Count > 0)
+                {
+                    <a asp-page="/Search" class="btn btn-sm btn-outline-primary">Search Collection</a>
+                }
+            </div>
         </div>
 
         @if (Model.Documents.Count == 0)
@@ -181,8 +197,17 @@
                         <polyline points="14 2 14 8 20 8"></polyline>
                     </svg>
                 </div>
-                <h3 class="h6 fw-semibold text-dark">No documents uploaded yet</h3>
-                <p class="small mb-0">Use the upload box above to add your lecture notes, papers, text files, or reference images.</p>
+                @if (!string.IsNullOrWhiteSpace(Model.Filter))
+                {
+                    <h3 class="h6 fw-semibold text-dark">No documents matched "@Model.Filter"</h3>
+                    <p class="small mb-2">Try clearing your filter or uploading a new file.</p>
+                    <a asp-page="/Documents" class="btn btn-outline-secondary btn-sm">Clear Filter</a>
+                }
+                else
+                {
+                    <h3 class="h6 fw-semibold text-dark">No documents uploaded yet</h3>
+                    <p class="small mb-0">Use the upload box above to add your lecture notes, papers, text files, or reference images.</p>
+                }
             </div>
         }
         else

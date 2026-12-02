@@ -182,9 +182,18 @@ else
 
                         @if (item.Sources.Count == 0)
                         {
-                            <div class="small text-muted fst-italic">
-                                No matching passages were retrieved from the indexed document collection for this question.
-                            </div>
+                            @if (item.Answer.Contains("[Source ", StringComparison.OrdinalIgnoreCase))
+                            {
+                                <div class="small text-muted fst-italic">
+                                    Original source document(s) cited above were removed from the collection prior to citation snapshot preservation.
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="small text-muted fst-italic">
+                                    No matching passages were retrieved from the indexed document collection for this question.
+                                </div>
+                            }
                         }
                         else
                         {
@@ -213,11 +222,18 @@ else
                                                 </p>
                                             </div>
                                             <div>
-                                                <a href="/Documents?viewId=@src.DocumentId#chunk-@src.DocumentChunkId"
-                                                   class="btn btn-sm btn-outline-primary py-1 px-2"
-                                                   style="font-size: 0.78rem;">
-                                                    Open Source Passage
-                                                </a>
+                                                @if (src.IsSourceAvailable && src.DocumentChunkId.HasValue)
+                                                {
+                                                    <a href="/Documents?viewId=@src.DocumentId#chunk-@src.DocumentChunkId"
+                                                       class="btn btn-sm btn-outline-primary py-1 px-2"
+                                                       style="font-size: 0.78rem;">
+                                                        Open Source Passage
+                                                    </a>
+                                                }
+                                                else
+                                                {
+                                                    <span class="prism-badge prism-badge-neutral">Source removed from collection</span>
+                                                }
                                             </div>
                                         </div>
                                     </div>

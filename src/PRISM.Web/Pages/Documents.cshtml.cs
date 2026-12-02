@@ -28,6 +28,9 @@ public class DocumentsModel : PageModel
     public bool IsOcrAvailable { get; private set; }
     public double MaxFileSizeMb { get; private set; }
 
+    [BindProperty(SupportsGet = true)]
+    public string? Filter { get; set; }
+
     [TempData]
     public string? StatusMessage { get; set; }
 
@@ -118,7 +121,22 @@ public class DocumentsModel : PageModel
 
     private async Task LoadPageDataAsync(int? viewId, CancellationToken cancellationToken)
     {
-        Documents = await _documentService.GetAllSummariesAsync(cancellationToken);
+        var allDocs = await _documentService.GetAllSummariesAsync(cancellationToken);
+        if (!string.IsNullOrWhiteSpace(Filter))
+        {
+            var term = Filter.Trim();
+            Documents = allDocs
+                .Where(d =>
+                    d.OriginalFileName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    d.FileExtension.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    d.ProcessingStatus.ToString().Contains(term, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+        else
+        {
+            Documents = allDocs;
+        }
+
         IsOcrAvailable = _ocrService.IsAvailable();
         MaxFileSizeMb = Math.Round(_storageOptions.MaxFileSizeBytes / (1024.0 * 1024.0), 1);
 

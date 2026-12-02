@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using PRISM.Web.Options;
 
@@ -9,9 +10,10 @@ public interface IOcrService
     bool IsAvailable();
     string? ResolveExecutablePath();
     Task<ExtractionResult> ExtractTextFromImageAsync(string imagePath, CancellationToken cancellationToken = default);
+    Task<ExtractionResult> ExtractTextFromImageBytesAsync(byte[] imageBytes, string fileExtension, CancellationToken cancellationToken = default);
 }
 
-public class TesseractOcrService : IOcrService
+public partial class TesseractOcrService : IOcrService
 {
     private readonly OcrOptions _options;
 
@@ -71,8 +73,59 @@ public class TesseractOcrService : IOcrService
         return null;
     }
 
+    public async Task<ExtractionResult> ExtractTextFromImageBytesAsync(
+        byte[] imageBytes,
+        string fileExtension,
+        CancellationToken cancellationToken = default)
+    {
+        if (imageBytes == null || imageBytes.Length == 0)
+        {
+            return ExtractionResult.TextUnavailable("Image payload is empty.");
+        }
+
+        if (!IsAvailable())
+        {
+            return ExtractionResult.TextUnavailable(
+                "Image saved with preview. Text was not extracted because Tesseract OCR is not installed or configured.");
+        }
+
+        var safeExt = fileExtension.ToLowerInvariant() switch
+        {
+            ".png" => ".png",
+            ".jpg" => ".jpg",
+            ".jpeg" => ".jpeg",
+            _ => ".png"
+        };
+
+        var tempFile = Path.Combine(Path.GetTempPath(), $"prism_ocr_{Guid.NewGuid():N}{safeExt}");
+        try
+        {
+            await File.WriteAllBytesAsync(tempFile, imageBytes, cancellationToken);
+            return await ExtractTextFromImageAsync(tempFile, cancellationToken);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(tempFile))
+                {
+                    File.Delete(tempFile);
+                }
+            }
+            catch
+            {
+                // Best-effort temp cleanup
+            }
+        }
+    }
+
     public async Task<ExtractionResult> ExtractTextFromImageAsync(string imagePath, CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
+        {
+            return ExtractionResult.TextUnavailable("Image file was not found for OCR.");
+        }
+
         var executable = ResolveExecutablePath();
         if (executable is null)
         {
@@ -82,6 +135,9 @@ public class TesseractOcrService : IOcrService
 
         try
         {
+            var fullImagePath = Path.GetFullPath(imagePath);
+            var language = SanitizeLanguage(_options.Language);
+
             var startInfo = new ProcessStartInfo
             {
                 FileName = executable,
@@ -91,15 +147,15 @@ public class TesseractOcrService : IOcrService
                 CreateNoWindow = true
             };
 
-            startInfo.ArgumentList.Add(imagePath);
+            startInfo.ArgumentList.Add(fullImagePath);
             startInfo.ArgumentList.Add("stdout");
             startInfo.ArgumentList.Add("-l");
-            startInfo.ArgumentList.Add(string.IsNullOrWhiteSpace(_options.Language) ? "eng" : _options.Language.Trim());
+            startInfo.ArgumentList.Add(language);
 
             if (!string.IsNullOrWhiteSpace(_options.TessdataPath) && Directory.Exists(_options.TessdataPath))
             {
                 startInfo.ArgumentList.Add("--tessdata-dir");
-                startInfo.ArgumentList.Add(_options.TessdataPath);
+                startInfo.ArgumentList.Add(Path.GetFullPath(_options.TessdataPath));
             }
 
             using var process = new Process { StartInfo = startInfo };
@@ -148,4 +204,18 @@ public class TesseractOcrService : IOcrService
                 "Image saved with preview. OCR was unable to process this image.");
         }
     }
+
+    private static string SanitizeLanguage(string? language)
+    {
+        if (string.IsNullOrWhiteSpace(language))
+        {
+            return "eng";
+        }
+
+        var trimmed = language.Trim();
+        return ValidLanguageRegex().IsMatch(trimmed) ? trimmed : "eng";
+    }
+
+    [GeneratedRegex(@"^[a-zA-Z0-9_+\-]+$")]
+    private static partial Regex ValidLanguageRegex();
 }

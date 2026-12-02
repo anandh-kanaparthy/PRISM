@@ -118,4 +118,70 @@ public class ExtractionAndValidationTests
         Assert.Contains("word450", chunks[0].Content);
         Assert.Contains("word391", chunks[1].Content);
     }
+
+    [Fact]
+    public async Task CorruptedPdfAndDocx_FailGracefullyWithoutThrowing()
+    {
+        using var env = new TempPrismEnvironment();
+        var badPdf = env.CreateSampleTxt("corrupt.pdf", "%PDF-1.4\nnot-actually-valid-xref");
+        var badDocx = env.CreateSampleTxt("corrupt.docx", "PK\x03\x04corrupted-zip-body");
+
+        var pdfResult = await new PdfTextExtractor().ExtractAsync(badPdf);
+        var docxResult = await new DocxTextExtractor().ExtractAsync(badDocx);
+
+        Assert.False(pdfResult.Success);
+        Assert.False(docxResult.Success);
+    }
+
+    [Fact]
+    public async Task PdfWithEmbeddedImageOnly_UsesOptionalOcrWhenAvailableOrReportsTextUnavailable()
+    {
+        using var env = new TempPrismEnvironment();
+        var pngBytes = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+
+        var pdfPath = Path.Combine(env.RootDirectory, "scanned.pdf");
+        var builder = new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+        var page = builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
+        page.AddPng(pngBytes, new UglyToad.PdfPig.Core.PdfRectangle(50, 500, 150, 600));
+        File.WriteAllBytes(pdfPath, builder.Build());
+
+        // Unavailable OCR -> TextUnavailable without fabricating text
+        var withoutOcr = await new PdfTextExtractor(new FakeOcrService(available: false, extractedText: null))
+            .ExtractAsync(pdfPath);
+        Assert.False(withoutOcr.Success);
+        Assert.True(withoutOcr.IsTextUnavailable);
+        Assert.Equal(string.Empty, withoutOcr.ExtractedText);
+
+        // Available OCR -> Extracts text and preserves PageNumber 1
+        var withOcr = await new PdfTextExtractor(new FakeOcrService(available: true, extractedText: "Scanned lecture notes on SQLite"))
+            .ExtractAsync(pdfPath);
+        Assert.True(withOcr.Success);
+        Assert.Single(withOcr.Pages);
+        Assert.Equal(1, withOcr.Pages[0].PageNumber);
+        Assert.Contains("Scanned lecture notes on SQLite", withOcr.ExtractedText);
+    }
+
+    private sealed class FakeOcrService : IOcrService
+    {
+        private readonly bool _available;
+        private readonly string? _extractedText;
+
+        public FakeOcrService(bool available, string? extractedText)
+        {
+            _available = available;
+            _extractedText = extractedText;
+        }
+
+        public bool IsAvailable() => _available;
+        public string? ResolveExecutablePath() => _available ? "tesseract" : null;
+
+        public Task<ExtractionResult> ExtractTextFromImageAsync(string imagePath, CancellationToken cancellationToken = default)
+            => Task.FromResult(_available && !string.IsNullOrWhiteSpace(_extractedText)
+                ? ExtractionResult.Succeeded(new[] { new ExtractedPage(null, _extractedText) }, null, "OCR ok")
+                : ExtractionResult.TextUnavailable("OCR unavailable"));
+
+        public Task<ExtractionResult> ExtractTextFromImageBytesAsync(byte[] imageBytes, string fileExtension, CancellationToken cancellationToken = default)
+            => ExtractTextFromImageAsync("memory", cancellationToken);
+    }
 }

@@ -55,6 +55,8 @@ public record DocumentDetailDto(
 public record DashboardStatsDto(
     int TotalDocuments,
     int ProcessedDocuments,
+    int FailedDocuments,
+    int TextUnavailableDocuments,
     int TotalChunks,
     long TotalStorageBytes,
     IReadOnlyList<DocumentSummaryDto> RecentDocuments);
@@ -259,6 +261,10 @@ public class DocumentService : IDocumentService
         var totalDocuments = await _db.Documents.CountAsync(cancellationToken);
         var processedDocuments = await _db.Documents
             .CountAsync(d => d.ProcessingStatus == ProcessingStatus.Processed, cancellationToken);
+        var failedDocuments = await _db.Documents
+            .CountAsync(d => d.ProcessingStatus == ProcessingStatus.Failed, cancellationToken);
+        var textUnavailableDocuments = await _db.Documents
+            .CountAsync(d => d.ProcessingStatus == ProcessingStatus.TextUnavailable, cancellationToken);
         var totalChunks = await _db.DocumentChunks.CountAsync(cancellationToken);
         var totalStorageBytes = await _db.Documents
             .Select(d => (long?)d.FileSize)
@@ -283,6 +289,8 @@ public class DocumentService : IDocumentService
         return new DashboardStatsDto(
             totalDocuments,
             processedDocuments,
+            failedDocuments,
+            textUnavailableDocuments,
             totalChunks,
             totalStorageBytes,
             recent);
@@ -314,11 +322,21 @@ public class DocumentService : IDocumentService
     public async Task<bool> DeleteAsync(int documentId, CancellationToken cancellationToken = default)
     {
         var doc = await _db.Documents
+            .Include(d => d.Chunks)
             .FirstOrDefaultAsync(d => d.Id == documentId, cancellationToken);
 
         if (doc is null)
         {
             return false;
+        }
+
+        var chunkIds = doc.Chunks.Select(c => c.Id).ToList();
+        if (chunkIds.Count > 0)
+        {
+            // Explicitly detach historical citations while preserving their snapshot metadata
+            await _db.QuerySources
+                .Where(s => s.DocumentChunkId.HasValue && chunkIds.Contains(s.DocumentChunkId.Value))
+                .ExecuteUpdateAsync(s => s.SetProperty(q => q.DocumentChunkId, (int?)null), cancellationToken);
         }
 
         var storedFileName = doc.StoredFileName;

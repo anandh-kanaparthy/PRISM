@@ -143,4 +143,123 @@ public class DocumentPersistenceAndSearchTests
         Assert.NotEqual(r1.Document.StoredFileName, r2.Document.StoredFileName);
         Assert.Equal(2, await env.DbContext.Documents.CountAsync());
     }
+
+    [Fact]
+    public async Task EmptySearchAndMultiTermRankingAndSearchHistory_BehavePredictably()
+    {
+        using var env = new TempPrismEnvironment();
+        var docService = CreateDocumentService(env);
+
+        var t1 = env.CreateSampleTxt("single_term.txt", "Index index index only mentions index repeatedly.");
+        var t2 = env.CreateSampleTxt("multi_term.txt", "Distributed consensus and SQLite index design work together cleanly.");
+
+        await using (var s1 = File.OpenRead(t1)) await docService.UploadAndProcessAsync("single_term.txt", s1, s1.Length);
+        await using (var s2 = File.OpenRead(t2)) await docService.UploadAndProcessAsync("multi_term.txt", s2, s2.Length);
+
+        var searchService = new Bm25SearchService(env.DbContext);
+
+        var emptyResult = await searchService.SearchAsync("   ");
+        Assert.Empty(emptyResult.Hits);
+        Assert.Equal(2, emptyResult.TotalIndexedChunks);
+
+        var multiResult = await searchService.SearchAsync("distributed consensus index");
+        Assert.NotEmpty(multiResult.Hits);
+        Assert.Equal("multi_term.txt", multiResult.Hits[0].DocumentName);
+
+        var historyService = new SearchHistoryService(env.DbContext);
+        await historyService.RecordSearchAsync("distributed consensus index", multiResult.Hits.Count);
+        await historyService.RecordSearchAsync("distributed consensus index", multiResult.Hits.Count);
+
+        var recent = await historyService.GetRecentSearchesAsync();
+        var entry = Assert.Single(recent);
+        Assert.Equal("distributed consensus index", entry.Query);
+        Assert.Equal(multiResult.Hits.Count, entry.ResultCount);
+    }
+
+    [Fact]
+    public async Task LegacyV1DatabaseMigration_PreservesRecordsAndPopulatesCitationSnapshots()
+    {
+        var tempDbPath = Path.Combine(Path.GetTempPath(), $"prism_legacy_{Guid.NewGuid():N}.db");
+        try
+        {
+            await using (var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={tempDbPath}"))
+            {
+                await conn.OpenAsync();
+                await using var cmd = conn.CreateCommand();
+                cmd.CommandText =
+                    """
+                    CREATE TABLE "Documents" (
+                        "Id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                        "OriginalFileName" TEXT NOT NULL,
+                        "StoredFileName" TEXT NOT NULL,
+                        "FileExtension" TEXT NOT NULL,
+                        "ContentType" TEXT NOT NULL,
+                        "FileSize" INTEGER NOT NULL,
+                        "StoragePath" TEXT NOT NULL,
+                        "ExtractedText" TEXT NOT NULL,
+                        "ProcessingStatus" INTEGER NOT NULL,
+                        "ProcessingMessage" TEXT NOT NULL,
+                        "PageCount" INTEGER NULL,
+                        "UploadedAt" TEXT NOT NULL
+                    );
+                    CREATE TABLE "DocumentChunks" (
+                        "Id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                        "DocumentId" INTEGER NOT NULL,
+                        "Content" TEXT NOT NULL,
+                        "ChunkIndex" INTEGER NOT NULL,
+                        "PageNumber" INTEGER NULL,
+                        "WordCount" INTEGER NOT NULL,
+                        "CreatedAt" TEXT NOT NULL,
+                        CONSTRAINT "FK_DocumentChunks_Documents_DocumentId" FOREIGN KEY ("DocumentId") REFERENCES "Documents" ("Id") ON DELETE CASCADE
+                    );
+                    CREATE TABLE "QueryHistories" (
+                        "Id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                        "Question" TEXT NOT NULL,
+                        "Answer" TEXT NOT NULL,
+                        "AnswerMode" INTEGER NOT NULL,
+                        "ModelUsed" TEXT NULL,
+                        "CreatedAt" TEXT NOT NULL
+                    );
+                    CREATE TABLE "QuerySources" (
+                        "Id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                        "QueryHistoryId" INTEGER NOT NULL,
+                        "DocumentChunkId" INTEGER NOT NULL,
+                        "RelevanceScore" REAL NOT NULL,
+                        "Rank" INTEGER NOT NULL
+                    );
+                    INSERT INTO "Documents" VALUES (1, 'legacy_notes.txt', 'abc.txt', '.txt', 'text/plain', 42, 'abc.txt', 'Legacy content about SQLite.', 1, 'OK', NULL, '2026-12-01T00:00:00Z');
+                    INSERT INTO "DocumentChunks" VALUES (1, 1, 'Legacy content about SQLite.', 0, 2, 4, '2026-12-01T00:00:00Z');
+                    INSERT INTO "QueryHistories" VALUES (1, 'What is legacy?', 'Answer [Source 1]', 0, NULL, '2026-12-01T00:00:00Z');
+                    INSERT INTO "QuerySources" VALUES (1, 1, 1, 3.14, 1);
+                    """;
+                await cmd.ExecuteNonQueryAsync();
+            }
+
+            var options = new DbContextOptionsBuilder<PRISM.Web.Data.PrismDbContext>()
+                .UseSqlite($"Data Source={tempDbPath}")
+                .Options;
+            await using var db = new PRISM.Web.Data.PrismDbContext(options);
+            await PRISM.Web.Data.PrismDatabaseMigrator.EnsureInitializedAndMigratedAsync(db);
+
+            var migratedSource = await db.QuerySources.SingleAsync();
+            Assert.Equal("legacy_notes.txt", migratedSource.DocumentNameSnapshot);
+            Assert.Equal(1, migratedSource.DocumentIdSnapshot);
+            Assert.Equal(2, migratedSource.PageNumberSnapshot);
+            Assert.Contains("Legacy content about SQLite.", migratedSource.ExcerptSnapshot);
+
+            // Deleting the legacy document must now preserve the snapshot with DocumentChunkId == null
+            var doc = await db.Documents.SingleAsync();
+            db.Documents.Remove(doc);
+            await db.SaveChangesAsync();
+
+            var preservedSource = await db.QuerySources.AsNoTracking().SingleAsync();
+            Assert.Null(preservedSource.DocumentChunkId);
+            Assert.Equal("legacy_notes.txt", preservedSource.DocumentNameSnapshot);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (File.Exists(tempDbPath)) File.Delete(tempDbPath);
+        }
+    }
 }

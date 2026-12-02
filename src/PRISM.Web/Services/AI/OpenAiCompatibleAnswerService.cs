@@ -1,6 +1,8 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PRISM.Web.Models;
 using PRISM.Web.Options;
@@ -11,11 +13,16 @@ public class OpenAiCompatibleAnswerService : IAnswerGenerationService
 {
     private readonly HttpClient _httpClient;
     private readonly AiProviderOptions _options;
+    private readonly ILogger<OpenAiCompatibleAnswerService>? _logger;
 
-    public OpenAiCompatibleAnswerService(HttpClient httpClient, IOptions<AiProviderOptions> options)
+    public OpenAiCompatibleAnswerService(
+        HttpClient httpClient,
+        IOptions<AiProviderOptions> options,
+        ILogger<OpenAiCompatibleAnswerService>? logger = null)
     {
         _httpClient = httpClient;
         _options = options.Value;
+        _logger = logger;
     }
 
     public string? ConfiguredModelName => IsAiConfigured() ? _options.Model!.Trim() : null;
@@ -55,12 +62,7 @@ public class OpenAiCompatibleAnswerService : IAnswerGenerationService
         IReadOnlyList<RetrievedPassage> passages,
         CancellationToken cancellationToken = default)
     {
-        if (passages.Count == 0)
-        {
-            return RetrievalOnlyAnswerBuilder.Build(question, passages);
-        }
-
-        if (!IsAiConfigured())
+        if (passages.Count == 0 || !IsAiConfigured())
         {
             return RetrievalOnlyAnswerBuilder.Build(question, passages);
         }
@@ -83,7 +85,7 @@ public class OpenAiCompatibleAnswerService : IAnswerGenerationService
                             "You are PRISM, a grounded personal knowledge assistant. " +
                             "Answer the user's question strictly using the provided source passages. " +
                             "Do not invent facts, numbers, document names, or citations. " +
-                            "Cite sources inline using [Source N] matching the provided source numbers. " +
+                            "Cite sources inline using [Source N] matching the provided source numbers (1 to N). " +
                             "Clearly distinguish facts explicitly stated in the sources from any brief reasonable interpretation. " +
                             "If the provided sources do not contain enough information to answer the question, state that clearly."
                     },
@@ -107,10 +109,19 @@ public class OpenAiCompatibleAnswerService : IAnswerGenerationService
             using var response = await _httpClient.SendAsync(request, timeoutCts.Token);
             if (!response.IsSuccessStatusCode)
             {
-                return RetrievalOnlyAnswerBuilder.Build(
-                    question,
-                    passages,
-                    $"AI provider returned HTTP {(int)response.StatusCode}; showing retrieval-only evidence");
+                _logger?.LogWarning("AI provider returned non-success status {StatusCode}", (int)response.StatusCode);
+
+                var reason = response.StatusCode switch
+                {
+                    HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
+                        $"AI provider rejected credentials (HTTP {(int)response.StatusCode}); showing retrieval-only evidence",
+                    HttpStatusCode.TooManyRequests =>
+                        "AI provider rate limit reached (HTTP 429); showing retrieval-only evidence",
+                    _ =>
+                        $"AI provider returned HTTP {(int)response.StatusCode}; showing retrieval-only evidence"
+                };
+
+                return RetrievalOnlyAnswerBuilder.Build(question, passages, reason);
             }
 
             var json = await response.Content.ReadAsStringAsync(timeoutCts.Token);
@@ -118,27 +129,40 @@ public class OpenAiCompatibleAnswerService : IAnswerGenerationService
 
             if (string.IsNullOrWhiteSpace(answerText))
             {
+                _logger?.LogWarning("AI provider returned empty or unrecognized completion payload.");
                 return RetrievalOnlyAnswerBuilder.Build(
                     question,
                     passages,
-                    "AI provider returned an empty response; showing retrieval-only evidence");
+                    "AI provider returned an empty or malformed response; showing retrieval-only evidence");
             }
 
+            var citationCheck = CitationValidator.ValidateAndSanitize(answerText.Trim(), passages.Count);
+
             return new AnswerGenerationResult(
-                answerText.Trim(),
+                citationCheck.ValidatedAnswer,
                 AnswerMode.AiGenerated,
                 _options.Model!.Trim(),
                 null);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
+            _logger?.LogWarning("AI provider request timed out after configured timeout.");
             return RetrievalOnlyAnswerBuilder.Build(
                 question,
                 passages,
                 "AI provider request timed out; showing retrieval-only evidence");
         }
+        catch (JsonException)
+        {
+            _logger?.LogWarning("AI provider returned invalid JSON response.");
+            return RetrievalOnlyAnswerBuilder.Build(
+                question,
+                passages,
+                "AI provider returned an invalid JSON response; showing retrieval-only evidence");
+        }
         catch (Exception)
         {
+            _logger?.LogWarning("AI provider request failed due to network or transport error.");
             return RetrievalOnlyAnswerBuilder.Build(
                 question,
                 passages,
@@ -203,7 +227,8 @@ public class OpenAiCompatibleAnswerService : IAnswerGenerationService
 
         var firstChoice = choices[0];
         if (!firstChoice.TryGetProperty("message", out var message) ||
-            !message.TryGetProperty("content", out var content))
+            !message.TryGetProperty("content", out var content) ||
+            content.ValueKind != JsonValueKind.String)
         {
             return null;
         }

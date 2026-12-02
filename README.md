@@ -72,18 +72,19 @@ flowchart LR
 ### How the Pipeline Works (Evaluation Summary)
 
 1. **Upload & Validation**: `FileValidationService` checks the extension, size limit (default 10 MB), and file header/signature (e.g., `%PDF-`, ZIP `word/document.xml`, PNG/JPEG magic bytes, UTF-8/text check). Files are saved with a generated GUID name inside `App_Data/Uploads` outside `wwwroot`.
-2. **Extraction & Chunking**: `PdfTextExtractor` (per-page text with page numbers), `DocxTextExtractor` (paragraphs and tables), `PlainTextExtractor`, or `TesseractOcrService` extract text. `TextChunker` splits text into ~450-word chunks with 60-word overlap while preserving `ChunkIndex` and `PageNumber`.
-3. **BM25 Search**: `TextTokenizer` normalizes text, removes English stop-words, and tokenizes queries and passages. `Bm25SearchService` scores every indexed chunk using BM25 ($k_1=1.5, b=0.75$) plus a phrase proximity boost and returns highlighted snippets.
-4. **Grounded Q&A**: `AskKnowledgeService` retrieves the top 5 passages using BM25. If an AI provider is configured, `OpenAiCompatibleAnswerService` sends only those retrieved passages with strict grounding instructions. If no AI provider is configured or the request fails, `RetrievalOnlyAnswerBuilder` creates a deterministic evidence summary from the retrieved passages. Every answer and its exact `QuerySource` records are saved in SQLite.
+2. **Extraction & Chunking**: `PdfTextExtractor` (per-page text with page numbers, plus optional OCR fallback for embedded scanned images), `DocxTextExtractor` (paragraphs and tables), `PlainTextExtractor`, or `TesseractOcrService` extract text. `TextChunker` splits text into ~450-word chunks with 60-word overlap while preserving `ChunkIndex` and `PageNumber`.
+3. **BM25 Search & Extension Point**: `TextTokenizer` normalizes text, removes English stop-words, and tokenizes queries and passages. `Bm25SearchService` scores every indexed chunk using BM25 ($k_1=1.5, b=0.75$), multi-term coordination weighting, and phrase proximity boosts, with an `ISearchReranker` hook (`LexicalOnlySearchReranker` default) for optional semantic reranking.
+4. **Grounded Q&A & Citation Integrity**: `AskKnowledgeService` selects bounded top passages (matching context limits) and passes that exact evidence list to `OpenAiCompatibleAnswerService` (with `CitationValidator`) or `RetrievalOnlyAnswerBuilder`. Every `QuerySource` stores snapshot metadata so citations remain traceable even if a document is later deleted.
 
 ## 7. Database Overview
 
-SQLite database file: `src/PRISM.Web/App_Data/prism.db` (created automatically on startup via `EnsureCreated()`).
+SQLite database file: `src/PRISM.Web/App_Data/prism.db` (initialized and safely upgraded on startup via `PrismDatabaseMigrator.EnsureInitializedAndMigratedAsync`).
 
 - **`Documents`**: File metadata, generated `StoredFileName`, `ExtractedText`, `ProcessingStatus` (`Pending`, `Processed`, `TextUnavailable`, `Failed`), `ProcessingMessage`, `PageCount`, `UploadedAt`.
 - **`DocumentChunks`**: `DocumentId` (FK with cascade delete), `Content`, `ChunkIndex`, `PageNumber`, `WordCount`, `CreatedAt`.
 - **`QueryHistories`**: `Question`, `Answer`, `AnswerMode` (`RetrievalOnly`, `AiGenerated`), `ModelUsed`, `CreatedAt`.
-- **`QuerySources`**: Links `QueryHistoryId` and `DocumentChunkId` (cascade delete) with `RelevanceScore` and `Rank`.
+- **`QuerySources`**: Links `QueryHistoryId` (cascade delete) and nullable `DocumentChunkId` (`ON DELETE SET NULL`), plus snapshot columns (`DocumentIdSnapshot`, `DocumentNameSnapshot`, `ChunkIndexSnapshot`, `PageNumberSnapshot`, `ExcerptSnapshot`) to preserve historical citations.
+- **`SearchHistories`**: Records user search queries, result counts, and timestamps for Dashboard quick access.
 
 ## 8. Installation Prerequisites
 
@@ -167,24 +168,19 @@ dotnet test PRISM.sln -c Release
 - Search and document indexing run completely offline; external HTTP requests occur only when `AiProvider` credentials are explicitly configured and a question is submitted.
 - Local databases (`App_Data/`), user uploads, and `appsettings.Development.json` are excluded via `.gitignore`.
 
-## 15. Academic Demonstration Workflow
+## 15. Academic Demonstration Workflow & Troubleshooting
 
-1. Start the application with `dotnet run --project src/PRISM.Web/PRISM.Web.csproj --launch-profile http` and open `http://localhost:5148`.
-2. Show the **Dashboard** with live SQLite metrics and runtime status (BM25 active, Retrieval-Only mode, OCR availability).
-3. Open **My Documents**, upload a multi-page `.pdf` or `.docx`, and open the Document Inspector to show extracted text and indexed passages.
-4. Open **Search**, query a keyword or phrase from the uploaded file, show highlighted snippets and BM25 scores, and click **Inspect Source**.
-5. Open **Ask Knowledge**, submit a question, show the Retrieval-Only Evidence response with `[Source N]` citations, and click **Open Source Passage** to trace back to the exact chunk.
-6. Delete the document via the confirmation modal to show cascade cleanup of chunks and physical files.
+- Follow the step-by-step [Demonstration Guide](docs/DEMONSTRATION_GUIDE.md) using the included sample file [`samples/PRISM_Sample_Knowledge_Base.txt`](samples/PRISM_Sample_Knowledge_Base.txt).
+- See the [Troubleshooting Guide](docs/TROUBLESHOOTING.md) for common upload, OCR, and AI fallback questions.
 
 ## 16. Current Limitations & Future Enhancements
 
 - **Current Limitations**:
-  - Scanned image-only PDFs without embedded selectable text do not run automatic page OCR (direct `.jpg`/`.jpeg`/`.png` uploads invoke optional Tesseract OCR).
+  - Tesseract OCR for images and scanned PDF pages requires Tesseract to be installed locally; when unavailable, PRISM preserves uploads and marks `TextUnavailable` without fabricating text.
   - BM25 search is lexical (normalized token and phrase matching) rather than semantic vector embedding search, keeping memory usage suitable for 4 GB RAM laptops without external vector databases.
   - Designed as a single-user local academic prototype without multi-user authentication.
 - **Future Enhancements**:
-  - Optional OCR fallback for scanned image-only PDF pages.
-  - Lightweight hybrid semantic reranking when local hardware permits.
+  - Optional lightweight embedding reranker plugged into `ISearchReranker` when local hardware or API configuration permits.
   - Exportable citation summaries for academic study notes.
 
 ## 17. License

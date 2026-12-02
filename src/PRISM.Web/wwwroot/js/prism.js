@@ -123,6 +123,15 @@
         });
     }
 
+    if (questionInput && askForm) {
+        questionInput.addEventListener('keydown', function (e) {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && questionInput.value.trim().length > 0) {
+                e.preventDefault();
+                askForm.requestSubmit();
+            }
+        });
+    }
+
     document.querySelectorAll('.prism-prompt-chip[data-prompt]').forEach(function (btn) {
         btn.addEventListener('click', function () {
             if (questionInput) {

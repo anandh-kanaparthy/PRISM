@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using PRISM.Web.Services.AI;
 using PRISM.Web.Services.Documents;
 using PRISM.Web.Services.Extraction;
+using PRISM.Web.Services.Search;
 
 namespace PRISM.Web.Pages;
 
@@ -10,18 +11,26 @@ public class IndexModel : PageModel
     private readonly IDocumentService _documentService;
     private readonly IAnswerGenerationService _answerService;
     private readonly IOcrService _ocrService;
+    private readonly ISearchHistoryService _searchHistoryService;
+    private readonly IAskKnowledgeService _askKnowledgeService;
 
     public IndexModel(
         IDocumentService documentService,
         IAnswerGenerationService answerService,
-        IOcrService ocrService)
+        IOcrService ocrService,
+        ISearchHistoryService searchHistoryService,
+        IAskKnowledgeService askKnowledgeService)
     {
         _documentService = documentService;
         _answerService = answerService;
         _ocrService = ocrService;
+        _searchHistoryService = searchHistoryService;
+        _askKnowledgeService = askKnowledgeService;
     }
 
-    public DashboardStatsDto Stats { get; private set; } = new(0, 0, 0, 0, Array.Empty<DocumentSummaryDto>());
+    public DashboardStatsDto Stats { get; private set; } = new(0, 0, 0, 0, 0, 0, Array.Empty<DocumentSummaryDto>());
+    public IReadOnlyList<SearchHistoryItemDto> RecentSearches { get; private set; } = Array.Empty<SearchHistoryItemDto>();
+    public IReadOnlyList<QueryHistoryDto> RecentQuestions { get; private set; } = Array.Empty<QueryHistoryDto>();
     public bool IsAiConfigured { get; private set; }
     public string? ConfiguredModel { get; private set; }
     public bool IsOcrAvailable { get; private set; }
@@ -29,6 +38,8 @@ public class IndexModel : PageModel
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
         Stats = await _documentService.GetDashboardStatsAsync(cancellationToken);
+        RecentSearches = await _searchHistoryService.GetRecentSearchesAsync(5, cancellationToken);
+        RecentQuestions = await _askKnowledgeService.GetRecentHistoryAsync(4, cancellationToken);
         IsAiConfigured = _answerService.IsAiConfigured();
         ConfiguredModel = _answerService.ConfiguredModelName;
         IsOcrAvailable = _ocrService.IsAvailable();
