@@ -1,0 +1,206 @@
+@page
+@model SettingsModel
+@using PRISM.Web.Options
+@{
+    ViewData["Title"] = "AI & System Settings";
+    var s = Model.CurrentSettings;
+}
+
+<div class="prism-page-header">
+    <div>
+        <h1 class="prism-page-title">AI &amp; System Settings</h1>
+        <p class="prism-page-subtitle">
+            Configure Groq or Google Gemini credentials, select models, test connectivity, and inspect OCR diagnostics.
+        </p>
+    </div>
+    <div>
+        @if (s.ResolvedProvider.HasValue)
+        {
+            var active = s.ResolvedProvider == AiProviderKind.Groq ? s.Groq : s.Gemini;
+            <span class="prism-badge prism-badge-success">
+                Active: @(s.ResolvedProvider == AiProviderKind.Groq ? "Groq" : "Google Gemini") (@active.Model)
+            </span>
+        }
+        else
+        {
+            <span class="prism-badge prism-badge-neutral">No AI Provider Active</span>
+        }
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(Model.StatusMessage))
+{
+    <div class="alert @(Model.StatusIsError ? "alert-warning" : "alert-success") alert-dismissible fade show shadow-sm" role="alert">
+        @Model.StatusMessage
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+}
+
+<div class="alert alert-light border small mb-4">
+    <strong>Security Notice:</strong> This page is restricted to local loopback requests only. Any API keys saved here are encrypted with ASP.NET Core Data Protection on the server and are never stored in SQLite, browser storage, or returned after saving. You may also configure <code>GEMINI_API_KEY</code> / <code>GROQ_API_KEY</code> environment variables or <code>dotnet user-secrets</code>.
+</div>
+
+<form method="post" asp-page-handler="Save">
+    <div class="prism-card mb-4">
+        <div class="prism-card-body">
+            <h2 class="h6 fw-bold text-uppercase text-muted mb-3">Active Provider Routing</h2>
+            <div class="row g-3 align-items-end">
+                <div class="col-12 col-md-6">
+                    <label for="activeProviderSelect" class="form-label fw-semibold">Active AI Provider</label>
+                    <select id="activeProviderSelect" name="ActiveProvider" class="form-select">
+                        <option value="Auto" selected="@(Model.ActiveProvider == "Auto")">Auto (Use configured provider; prefers Gemini if both exist)</option>
+                        <option value="Gemini" selected="@(Model.ActiveProvider == "Gemini")">Google Gemini (Native generateContent API)</option>
+                        <option value="Groq" selected="@(Model.ActiveProvider == "Groq")">Groq (OpenAI-Compatible Chat Completions)</option>
+                    </select>
+                </div>
+                <div class="col-12 col-md-6 small text-muted">
+                    Context budget: up to <strong>@s.MaxContextPassages</strong> retrieved passages (~@s.MaxContextCharacters chars), timeout <strong>@s.TimeoutSeconds s</strong>, bounded transient retries <strong>@s.MaxRetries</strong>.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4 mb-4">
+        <div class="col-12 col-lg-6">
+            <div class="prism-card h-100">
+                <div class="prism-card-body d-flex flex-column justify-content-between">
+                    <div>
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                            <h2 class="h5 fw-bold mb-0">Google Gemini</h2>
+                            <span class="prism-badge @(s.Gemini.IsConfigured ? "prism-badge-success" : "prism-badge-neutral")">
+                                @(s.Gemini.IsConfigured ? "Configured" : "Not Configured")
+                            </span>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="geminiModelInput" class="form-label fw-semibold small">Gemini Model ID</label>
+                            <input id="geminiModelInput"
+                                   name="GeminiModel"
+                                   list="geminiModelPresets"
+                                   value="@Model.GeminiModel"
+                                   class="form-control"
+                                   placeholder="gemini-2.5-flash" />
+                            <datalist id="geminiModelPresets">
+                                <option value="gemini-2.5-flash"></option>
+                                <option value="gemini-2.5-flash-lite"></option>
+                                <option value="gemini-2.5-pro"></option>
+                            </datalist>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="geminiKeyInput" class="form-label fw-semibold small">Gemini API Key (leave blank to keep existing)</label>
+                            <input id="geminiKeyInput"
+                                   name="GeminiApiKey"
+                                   type="password"
+                                   autocomplete="new-password"
+                                   class="form-control"
+                                   placeholder="@(s.Gemini.IsConfigured ? $"Saved via {s.Gemini.KeySource} (hidden)" : "Enter Google AI Studio API key")" />
+                        </div>
+
+                        <div class="small text-muted mb-3">
+                            <div>Endpoint: <code>@s.Gemini.BaseUrl</code></div>
+                            <div>Credential source: <strong>@s.Gemini.KeySource</strong></div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" formaction="?handler=Test&provider=Gemini" class="btn btn-sm btn-outline-primary">
+                            Test Gemini Connection
+                        </button>
+                        @if (s.Gemini.KeySource == "Encrypted Local Store")
+                        {
+                            <button type="submit" formaction="?handler=ClearKey&provider=Gemini" class="btn btn-sm btn-outline-danger">
+                                Clear Saved Key
+                            </button>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-6">
+            <div class="prism-card h-100">
+                <div class="prism-card-body d-flex flex-column justify-content-between">
+                    <div>
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                            <h2 class="h5 fw-bold mb-0">Groq</h2>
+                            <span class="prism-badge @(s.Groq.IsConfigured ? "prism-badge-success" : "prism-badge-neutral")">
+                                @(s.Groq.IsConfigured ? "Configured" : "Not Configured")
+                            </span>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="groqModelInput" class="form-label fw-semibold small">Groq Model ID</label>
+                            <input id="groqModelInput"
+                                   name="GroqModel"
+                                   list="groqModelPresets"
+                                   value="@Model.GroqModel"
+                                   class="form-control"
+                                   placeholder="llama-3.3-70b-versatile" />
+                            <datalist id="groqModelPresets">
+                                <option value="llama-3.3-70b-versatile"></option>
+                                <option value="llama-3.1-8b-instant"></option>
+                                <option value="openai/gpt-oss-120b"></option>
+                            </datalist>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="groqKeyInput" class="form-label fw-semibold small">Groq API Key (leave blank to keep existing)</label>
+                            <input id="groqKeyInput"
+                                   name="GroqApiKey"
+                                   type="password"
+                                   autocomplete="new-password"
+                                   class="form-control"
+                                   placeholder="@(s.Groq.IsConfigured ? $"Saved via {s.Groq.KeySource} (hidden)" : "Enter Groq API key")" />
+                        </div>
+
+                        <div class="small text-muted mb-3">
+                            <div>Endpoint: <code>@s.Groq.BaseUrl</code></div>
+                            <div>Credential source: <strong>@s.Groq.KeySource</strong></div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" formaction="?handler=Test&provider=Groq" class="btn btn-sm btn-outline-primary">
+                            Test Groq Connection
+                        </button>
+                        @if (s.Groq.KeySource == "Encrypted Local Store")
+                        {
+                            <button type="submit" formaction="?handler=ClearKey&provider=Groq" class="btn btn-sm btn-outline-danger">
+                                Clear Saved Key
+                            </button>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="d-flex justify-content-end mb-4">
+        <button type="submit" class="btn btn-primary px-4 fw-semibold">Save Settings</button>
+    </div>
+</form>
+
+<div class="prism-card">
+    <div class="prism-card-body">
+        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+            <h2 class="h5 fw-bold mb-0">Document OCR Diagnostics (Tesseract)</h2>
+            <span class="prism-badge @(Model.IsOcrAvailable ? "prism-badge-success" : "prism-badge-neutral")">
+                @(Model.IsOcrAvailable ? "Tesseract Ready" : "Not Installed")
+            </span>
+        </div>
+        <p class="small text-muted mb-2">
+            PRISM uses Tesseract OCR when installed to extract text from PNG/JPEG images and image-only/scanned PDF pages. Normal text-based PDFs, DOCX, and TXT files work without Tesseract.
+        </p>
+        @if (Model.IsOcrAvailable)
+        {
+            <div class="small">Detected executable: <code>@Model.OcrExecutablePath</code></div>
+        }
+        else
+        {
+            <div class="small text-muted">
+                <strong>Windows setup:</strong> Install Tesseract OCR to <code>C:\Program Files\Tesseract-OCR\tesseract.exe</code> (or add it to <code>PATH</code> / configure <code>Ocr:TesseractExecutablePath</code> in <code>appsettings.json</code>), then restart or click <strong>Re-index</strong> on any scanned document.
+            </div>
+        }
+    </div>
+</div>

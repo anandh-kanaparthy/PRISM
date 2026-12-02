@@ -1,4 +1,5 @@
 using PRISM.Web.Models;
+using PRISM.Web.Options;
 
 namespace PRISM.Web.Services.AI;
 
@@ -16,14 +17,31 @@ public record AnswerGenerationResult(
     string Answer,
     AnswerMode Mode,
     string? ModelUsed,
-    string? FallbackReason);
+    string? FallbackReason,
+    string? ProviderName = null,
+    bool IsProviderFallback = false);
+
+public record ProviderConnectivityResult(
+    bool Success,
+    string ProviderName,
+    string Model,
+    long LatencyMs,
+    string Message);
 
 public interface IAnswerGenerationService
 {
     bool IsAiConfigured();
     string? ConfiguredModelName { get; }
+    string? ActiveProviderName { get; }
     Task<AnswerGenerationResult> GenerateAnswerAsync(
         string question,
         IReadOnlyList<RetrievedPassage> passages,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IDualProviderAnswerService : IAnswerGenerationService
+{
+    Task<ProviderConnectivityResult> TestConnectivityAsync(
+        AiProviderKind provider,
         CancellationToken cancellationToken = default);
 }

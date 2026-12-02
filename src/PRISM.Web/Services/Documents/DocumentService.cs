@@ -21,6 +21,7 @@ public interface IDocumentService
     Task<DocumentDetailDto?> GetDetailAsync(int documentId, CancellationToken cancellationToken = default);
     Task<DashboardStatsDto> GetDashboardStatsAsync(CancellationToken cancellationToken = default);
     Task<(Stream Stream, string ContentType, string DownloadName)?> OpenImagePreviewAsync(int documentId, CancellationToken cancellationToken = default);
+    Task<UploadDocumentResult> ReindexAsync(int documentId, CancellationToken cancellationToken = default);
     Task<bool> DeleteAsync(int documentId, CancellationToken cancellationToken = default);
     bool IsImageExtension(string extension);
 }
@@ -317,6 +318,95 @@ public class DocumentService : IDocumentService
 
         var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
         return (stream, doc.ContentType, doc.OriginalFileName);
+    }
+
+    public async Task<UploadDocumentResult> ReindexAsync(int documentId, CancellationToken cancellationToken = default)
+    {
+        var doc = await _db.Documents
+            .Include(d => d.Chunks)
+            .FirstOrDefaultAsync(d => d.Id == documentId, cancellationToken);
+
+        if (doc is null)
+        {
+            return new UploadDocumentResult(false, null, "The selected document could not be found.");
+        }
+
+        string fullStoragePath;
+        try
+        {
+            fullStoragePath = ResolveSafeStoragePath(doc.StoredFileName);
+        }
+        catch (InvalidOperationException)
+        {
+            return new UploadDocumentResult(false, doc, "Document storage path could not be resolved safely.");
+        }
+
+        if (!File.Exists(fullStoragePath))
+        {
+            return new UploadDocumentResult(false, doc, "Stored source file is missing from disk and cannot be re-indexed.");
+        }
+
+        var extraction = doc.FileExtension.ToLowerInvariant() switch
+        {
+            ".pdf" => await _pdfExtractor.ExtractAsync(fullStoragePath, cancellationToken),
+            ".docx" => await _docxExtractor.ExtractAsync(fullStoragePath, cancellationToken),
+            ".txt" => await _plainTextExtractor.ExtractAsync(fullStoragePath, cancellationToken),
+            ".jpg" or ".jpeg" or ".png" => await _ocrService.ExtractTextFromImageAsync(fullStoragePath, cancellationToken),
+            _ => ExtractionResult.Failed("Unsupported file format.")
+        };
+
+        var oldChunkIds = doc.Chunks.Select(c => c.Id).ToList();
+        if (oldChunkIds.Count > 0)
+        {
+            await _db.QuerySources
+                .Where(s => s.DocumentChunkId.HasValue && oldChunkIds.Contains(s.DocumentChunkId.Value))
+                .ExecuteUpdateAsync(s => s.SetProperty(q => q.DocumentChunkId, (int?)null), cancellationToken);
+
+            _db.DocumentChunks.RemoveRange(doc.Chunks);
+            doc.Chunks.Clear();
+        }
+
+        doc.ExtractedText = extraction.ExtractedText;
+        doc.PageCount = extraction.PageCount;
+
+        if (extraction.Success)
+        {
+            var chunks = _textChunker.ChunkPages(extraction.Pages);
+            if (chunks.Count == 0)
+            {
+                doc.ProcessingStatus = ProcessingStatus.Failed;
+                doc.ProcessingMessage = "No indexable text passages could be generated during re-indexing.";
+            }
+            else
+            {
+                doc.ProcessingStatus = ProcessingStatus.Processed;
+                doc.ProcessingMessage = $"{extraction.Message} Re-indexed {chunks.Count} passage(s).";
+                foreach (var chunk in chunks)
+                {
+                    doc.Chunks.Add(new DocumentChunk
+                    {
+                        Content = chunk.Content,
+                        ChunkIndex = chunk.ChunkIndex,
+                        PageNumber = chunk.PageNumber,
+                        WordCount = chunk.WordCount,
+                        CreatedAt = DateTime.UtcNow
+                    });
+                }
+            }
+        }
+        else if (extraction.IsTextUnavailable)
+        {
+            doc.ProcessingStatus = ProcessingStatus.TextUnavailable;
+            doc.ProcessingMessage = extraction.Message;
+        }
+        else
+        {
+            doc.ProcessingStatus = ProcessingStatus.Failed;
+            doc.ProcessingMessage = extraction.Message;
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+        return new UploadDocumentResult(true, doc, doc.ProcessingMessage);
     }
 
     public async Task<bool> DeleteAsync(int documentId, CancellationToken cancellationToken = default)

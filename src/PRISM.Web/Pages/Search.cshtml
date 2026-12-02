@@ -8,7 +8,7 @@
     <div>
         <h1 class="prism-page-title">Knowledge Search</h1>
         <p class="prism-page-subtitle">
-            Search across all indexed document passages using local BM25 relevance ranking.
+            Search across all indexed document passages with highlighted matching context.
         </p>
     </div>
     <span class="prism-badge prism-badge-cyan">
@@ -34,6 +34,16 @@
                            placeholder="Search keywords, concepts, or exact phrases across your documents..."
                            aria-label="Search query" />
                 </div>
+            </div>
+            <div class="col-12 col-md-auto">
+                <select name="type" class="form-select form-select-lg" aria-label="Filter by document type">
+                    <option value="" selected="@(string.IsNullOrWhiteSpace(Model.Type))">All Types</option>
+                    <option value=".pdf" selected="@(Model.Type == ".pdf")">PDF</option>
+                    <option value=".docx" selected="@(Model.Type == ".docx")">DOCX</option>
+                    <option value=".txt" selected="@(Model.Type == ".txt")">TXT</option>
+                    <option value=".png" selected="@(Model.Type == ".png")">PNG (OCR)</option>
+                    <option value=".jpg" selected="@(Model.Type == ".jpg")">JPG (OCR)</option>
+                </select>
             </div>
             <div class="col-auto">
                 <button type="submit" class="btn btn-primary btn-lg px-4 fw-semibold">Search</button>

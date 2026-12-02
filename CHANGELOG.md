@@ -2,6 +2,17 @@
 
 All notable changes to PRISM are documented in this file.
 
+## [2.0.0] - 2026-12-02
+
+### Added
+- **Dual-Provider AI Engine**: Added native Google Gemini `generateContent` adapter (`GeminiProviderAdapter`), Groq OpenAI-compatible adapter (`GroqProviderAdapter`), bounded transient retry (`TransientRetryExecutor`), prompt-injection delimiter defense (`GroundedPromptBuilder`), and `DualProviderAnswerService` supporting seamless provider/model switching.
+- **Protected AI & System Settings (`/Settings`)**: Loopback-restricted settings page backed by ASP.NET Core `IDataProtectionProvider` encrypted storage (`ProtectedAiSettingsStore`), live provider connectivity testing, and OCR diagnostics.
+- **Document Re-indexing & Search Metadata Filter**: Added `DocumentService.ReindexAsync`, `Re-index` action in Document Inspector, near-duplicate passage suppression, and file-type filtering in `/Search`.
+- **Expanded Test Suite**: Added `DualProviderAiTests`, mixed-PDF OCR tests, and re-index/filter tests (25 total xUnit tests).
+
+### Changed
+- **AI-First UI**: Elevated `Ask Knowledge` in navigation and Dashboard, removed permanent developer warning badges (`AI Not Configured`, `Retrieval-Only Mode`, `OCR Not Installed`) from main workspace views, and improved fallback clarity.
+
 ## [1.1.0] - 2026-12-02
 
 ### Added

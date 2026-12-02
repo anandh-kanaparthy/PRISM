@@ -102,6 +102,14 @@ public class DocumentsModel : PageModel
             : RedirectToPage();
     }
 
+    public async Task<IActionResult> OnPostReindexAsync(int documentId, CancellationToken cancellationToken)
+    {
+        var result = await _documentService.ReindexAsync(documentId, cancellationToken);
+        StatusIsError = !result.Success || result.Document?.ProcessingStatus == Models.ProcessingStatus.Failed;
+        StatusMessage = result.Message;
+        return RedirectToPage(new { viewId = documentId });
+    }
+
     public async Task<IActionResult> OnPostDeleteAsync(int documentId, CancellationToken cancellationToken)
     {
         var deleted = await _documentService.DeleteAsync(documentId, cancellationToken);

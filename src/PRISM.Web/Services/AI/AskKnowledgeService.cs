@@ -44,18 +44,21 @@ public class AskKnowledgeService : IAskKnowledgeService
     private readonly PrismDbContext _db;
     private readonly IKnowledgeSearchService _searchService;
     private readonly IAnswerGenerationService _answerService;
-    private readonly AiProviderOptions _aiOptions;
+    private readonly IAiSettingsStore? _settingsStore;
+    private readonly AiProviderOptions _legacyOptions;
 
     public AskKnowledgeService(
         PrismDbContext db,
         IKnowledgeSearchService searchService,
         IAnswerGenerationService answerService,
-        IOptions<AiProviderOptions> aiOptions)
+        IOptions<AiProviderOptions> aiOptions,
+        IAiSettingsStore? settingsStore = null)
     {
         _db = db;
         _searchService = searchService;
         _answerService = answerService;
-        _aiOptions = aiOptions.Value;
+        _legacyOptions = aiOptions.Value;
+        _settingsStore = settingsStore;
     }
 
     public async Task<AskQuestionResponse> AskAsync(string question, CancellationToken cancellationToken = default)
@@ -71,11 +74,14 @@ public class AskKnowledgeService : IAskKnowledgeService
             return new AskQuestionResponse(false, "Please keep your question under 1500 characters.", null);
         }
 
-        var maxPassages = Math.Clamp(_aiOptions.MaxContextPassages, 1, 10);
+        var effectiveSettings = _settingsStore?.GetEffectiveSettings();
+        var maxPassages = Math.Clamp(effectiveSettings?.MaxContextPassages ?? _legacyOptions.MaxContextPassages, 1, 10);
+        var maxChars = effectiveSettings?.MaxContextCharacters ?? _legacyOptions.MaxContextCharacters;
+
         var searchResult = await _searchService.SearchAsync(trimmedQuestion, maxPassages, cancellationToken);
 
         // Select bounded evidence once so synthesis, saved QuerySources, and UI citations match 1:1
-        var boundedEvidence = SelectBoundedEvidence(searchResult.Hits, _aiOptions.MaxContextCharacters);
+        var boundedEvidence = SelectBoundedEvidence(searchResult.Hits, maxChars);
 
         var generation = await _answerService.GenerateAnswerAsync(
             trimmedQuestion,

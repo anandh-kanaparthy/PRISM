@@ -95,7 +95,7 @@ public class AskKnowledgeAndAiTests
         Assert.True(response.Success);
         Assert.NotNull(response.Entry);
         Assert.Equal(AnswerMode.RetrievalOnly, response.Entry!.AnswerMode);
-        Assert.Contains("Retrieval-only", response.Entry.Answer);
+        Assert.Contains("Grounded evidence summary", response.Entry.Answer);
         Assert.NotEmpty(response.Entry.Sources);
         Assert.All(response.Entry.Sources, src =>
         {

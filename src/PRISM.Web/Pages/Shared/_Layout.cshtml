@@ -1,9 +1,9 @@
 ﻿@inject PRISM.Web.Services.AI.IAnswerGenerationService AnswerService
-@inject PRISM.Web.Services.Extraction.IOcrService OcrService
 @{
     var currentPage = ViewContext.RouteData.Values["page"]?.ToString() ?? string.Empty;
     var aiReady = AnswerService.IsAiConfigured();
-    var ocrReady = OcrService.IsAvailable();
+    var activeProvider = AnswerService.ActiveProviderName;
+    var activeModel = AnswerService.ConfiguredModelName;
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -29,12 +29,21 @@
                 </div>
                 <div>
                     <div class="prism-brand-title">PRISM</div>
-                    <div class="prism-brand-sub">Knowledge Discovery Hub</div>
+                    <div class="prism-brand-sub">Document Intelligence</div>
                 </div>
             </a>
 
             <nav class="prism-nav">
                 <div class="prism-nav-label">Workspace</div>
+
+                <a class="prism-nav-link @(currentPage == "/Ask" ? "active" : "")" asp-page="/Ask">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+                        <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                    </svg>
+                    <span>Ask Knowledge</span>
+                </a>
 
                 <a class="prism-nav-link @(currentPage == "/Index" ? "active" : "")" asp-page="/Index">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -63,32 +72,27 @@
                     </svg>
                     <span>Search</span>
                 </a>
-
-                <a class="prism-nav-link @(currentPage == "/Ask" ? "active" : "")" asp-page="/Ask">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-                        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
-                        <line x1="12" y1="17" x2="12.01" y2="17"></line>
-                    </svg>
-                    <span>Ask Knowledge</span>
-                </a>
             </nav>
 
             <div class="prism-sidebar-footer">
-                <div class="prism-status-row">
-                    <span>
-                        <span class="prism-dot @(aiReady ? "prism-dot-ok" : "prism-dot-neutral")"></span>
-                        @(aiReady ? "AI Synthesis Ready" : "Retrieval-Only Mode")
-                    </span>
-                </div>
-                <div class="prism-status-row">
-                    <span>
-                        <span class="prism-dot @(ocrReady ? "prism-dot-ok" : "prism-dot-muted")"></span>
-                        @(ocrReady ? "OCR Available" : "OCR Not Installed")
-                    </span>
-                </div>
-                <div class="text-secondary mt-2" style="font-size: 0.72rem; color: #94a3b8 !important;">
-                    PRISM Academic Prototype v1.0
+                @if (aiReady)
+                {
+                    <div class="prism-status-row">
+                        <span class="text-truncate" title="@activeProvider · @activeModel">
+                            <span class="prism-dot prism-dot-ok"></span>
+                            @activeProvider · @activeModel
+                        </span>
+                    </div>
+                }
+                <a class="prism-nav-link py-1 px-2 mt-1 @(currentPage == "/Settings" ? "active" : "")" asp-page="/Settings" style="font-size: 0.84rem;">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px;">
+                        <circle cx="12" cy="12" r="3"></circle>
+                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                    </svg>
+                    <span>AI &amp; System Settings</span>
+                </a>
+                <div class="text-secondary mt-2 px-2" style="font-size: 0.72rem; color: #94a3b8 !important;">
+                    PRISM Knowledge Platform
                 </div>
             </div>
         </aside>

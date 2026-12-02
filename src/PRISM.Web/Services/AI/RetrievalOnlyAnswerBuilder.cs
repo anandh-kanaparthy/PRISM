@@ -17,13 +17,15 @@ public static partial class RetrievalOnlyAnswerBuilder
             var emptyMsg = new StringBuilder();
             emptyMsg.AppendLine("No matching passages were found in your indexed documents for this question.");
             emptyMsg.AppendLine();
-            emptyMsg.Append("Try uploading relevant documents or rephrasing your question with key terms present in your files.");
+            emptyMsg.Append("Try uploading relevant documents or rephrasing your question using terms from your files.");
 
             return new AnswerGenerationResult(
                 emptyMsg.ToString(),
                 AnswerMode.RetrievalOnly,
                 null,
-                fallbackReason);
+                fallbackReason,
+                null,
+                IsProviderFallback: !string.IsNullOrWhiteSpace(fallbackReason));
         }
 
         var queryTerms = TextTokenizer.Tokenize(question, removeStopWords: true)
@@ -33,15 +35,13 @@ public static partial class RetrievalOnlyAnswerBuilder
         var sb = new StringBuilder();
         if (!string.IsNullOrWhiteSpace(fallbackReason))
         {
-            sb.AppendLine($"Retrieval-only response ({fallbackReason}):");
+            sb.AppendLine($"AI synthesis is temporarily unavailable ({fallbackReason}). Showing grounded document evidence:");
         }
         else
         {
-            sb.AppendLine("Retrieval-only evidence summary (AI synthesis is not configured):");
+            sb.AppendLine($"Grounded evidence summary across {passages.Count} retrieved passage(s):");
         }
 
-        sb.AppendLine();
-        sb.AppendLine($"Found {passages.Count} relevant passage(s) across your uploaded documents:");
         sb.AppendLine();
 
         foreach (var passage in passages)
@@ -50,7 +50,7 @@ public static partial class RetrievalOnlyAnswerBuilder
                 ? $"Page {passage.PageNumber.Value}, Passage #{passage.ChunkIndex + 1}"
                 : $"Passage #{passage.ChunkIndex + 1}";
 
-            var keyExcerpt = ExtractTopRelevantSentences(passage.Content, queryTerms, maxLength: 340);
+            var keyExcerpt = ExtractTopRelevantSentences(passage.Content, queryTerms, maxLength: 360);
             sb.AppendLine($"[Source {passage.SourceNumber}] {passage.DocumentName} ({location})");
             sb.AppendLine(keyExcerpt);
             sb.AppendLine();
@@ -60,7 +60,9 @@ public static partial class RetrievalOnlyAnswerBuilder
             sb.ToString().Trim(),
             AnswerMode.RetrievalOnly,
             null,
-            fallbackReason);
+            fallbackReason,
+            null,
+            IsProviderFallback: !string.IsNullOrWhiteSpace(fallbackReason));
     }
 
     private static string ExtractTopRelevantSentences(

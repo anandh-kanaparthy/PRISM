@@ -1,4 +1,4 @@
-# PRISM — Personal Research & Information Synthesis Manager
+# PRISM — Smart Document Intelligence & AI Knowledge Retrieval
 
 [![CI Build & Test](https://github.com/anandh-kanaparthy/PRISM/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/anandh-kanaparthy/PRISM/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -6,183 +6,146 @@
 
 **Official Academic Project Title:** AI-Powered Multimodal Personal Knowledge Discovery Hub
 
-## 1. Project Overview
+## 1. Overview
 
-**PRISM** is a local-first, full-stack C# / ASP.NET Core Razor Pages application designed to help students, researchers, and individual users organize personal reference materials, extract readable knowledge from multiple file formats, search across their document collection, and ask natural-language questions grounded in retrieved source passages.
+**PRISM** (Personal Research & Information Synthesis Manager) is a lightweight, local-first C# / ASP.NET Core 8 Razor Pages document intelligence platform. Users upload PDFs, Word documents, plain text files, and images; PRISM extracts and indexes passages in SQLite, retrieves relevant evidence via BM25, synthesizes answers using **Google Gemini** (native `generateContent` API) or **Groq** (OpenAI-compatible API), and attaches independently validated citations linking directly to source passages.
 
-PRISM runs as a modular monolithic web application backed by SQLite and Entity Framework Core. It works completely offline for document storage, text extraction, BM25 search, and retrieval-only question answering, while optionally supporting an OpenAI-compatible AI provider when configured.
-
-## 2. Problem Statement
-
-Students and researchers collect notes, lecture slides, papers, Word documents, and reference images across scattered folders. Standard operating system file search primarily matches filenames rather than passages inside documents, making it hard to locate specific explanations or synthesize answers across multiple files with verifiable citations.
-
-## 3. Objectives
-
-- Provide a unified personal workspace to upload and manage multi-format study and research files (`.pdf`, `.docx`, `.txt`, `.jpg`, `.jpeg`, `.png`).
-- Validate uploaded files by content signature and store them safely outside publicly served web directories.
-- Extract real text content from PDF, DOCX, and TXT files (and images via optional Tesseract OCR) and split text into overlapping passages stored in SQLite.
-- Implement a genuine local C# BM25 search engine with stop-word filtering, phrase matching boosts, and highlighted snippets.
-- Provide an **Ask Knowledge** interface that retrieves top matching passages, generates either an AI-synthesized answer (when configured) or a deterministic retrieval-only summary, and attaches genuine source citations linking back to exact document passages.
-
-## 4. Main Features
-
-1. **Dashboard (`/`)**: Live repository statistics from SQLite (total documents, processed documents, indexed passages, collection size), recent uploads table, quick actions, getting-started workflow, and runtime status for Search, AI mode, and OCR.
-2. **My Documents (`/Documents`)**: Drag-and-drop and file-picker upload with type/signature/size validation, document collection table, inline Document Inspector (`?viewId={id}`) with image preview and passage anchors, and delete confirmation modal that removes files, records, and chunks.
-3. **Search (`/Search`)**: Local BM25 search across all indexed chunks with relevance scores, matched term badges, highlighted snippets, and direct `Inspect Source` links.
-4. **Ask Knowledge (`/Ask`)**: Source-grounded Q&A pipeline with optional OpenAI-compatible synthesis, automatic deterministic retrieval-only fallback, persistent `QueryHistory` and `QuerySource` citations, and usable starter prompt chips.
-
-## 5. Technology Stack
-
-| Layer | Technology |
-|---|---|
-| Language | C# (.NET 8) |
-| Web Framework | ASP.NET Core Razor Pages |
-| UI | HTML5, CSS3 (`prism.css`), Bootstrap 5, lightweight vanilla JavaScript (`prism.js`) |
-| Database & ORM | SQLite + Entity Framework Core (`Microsoft.EntityFrameworkCore.Sqlite` 8.0.11) |
-| PDF Extraction | PdfPig (`0.1.16`) |
-| DOCX Extraction | DocumentFormat.OpenXml (`3.5.1`) |
-| Optional Image OCR | Tesseract OCR CLI (via isolated `TesseractOcrService`, optional) |
-| Search Engine | Custom C# BM25 scorer + phrase proximity boost + snippet highlighter |
-| Optional AI Provider | OpenAI-compatible `/chat/completions` endpoint via `HttpClient` |
-| Automated Testing | xUnit (`PRISM.Tests`) |
-
-## 6. System Architecture
+## 2. Architecture
 
 ```mermaid
 flowchart LR
-    UI["Razor Pages UI<br/>(Dashboard, Documents, Search, Ask)"]
+    UI["Razor Pages UI<br/>(Ask, Dashboard, Documents, Search, Protected Settings)"]
     DocSvc["DocumentService &<br/>FileValidationService"]
-    Extract["Extractors<br/>(PdfPig, OpenXML, PlainText, Optional OCR)"]
+    Extract["Extractors<br/>(PdfPig + Mixed-Page OCR, OpenXML, PlainText, Tesseract)"]
     Chunker["TextChunker<br/>(~450 words, 60-word overlap)"]
-    Search["Bm25SearchService<br/>(Normalize, Tokenize, BM25 + Phrase Boost)"]
-    AskSvc["AskKnowledgeService"]
-    AI["OpenAiCompatibleAnswerService<br/>or RetrievalOnlyAnswerBuilder"]
+    Search["Bm25SearchService<br/>(Multi-term coordination, phrase boost, dedup, ISearchReranker)"]
+    AskSvc["AskKnowledgeService<br/>(Bounded Evidence + CitationValidator)"]
+    Router["DualProviderAnswerService<br/>(ProtectedAiSettingsStore + Retry/Fallback)"]
+    Gemini["Google Gemini<br/>(Native generateContent)"]
+    Groq["Groq<br/>(OpenAI-compatible chat/completions)"]
     DB[("SQLite<br/>App_Data/prism.db")]
-    Files[("Local Storage<br/>App_Data/Uploads")]
+    Files[("Private Storage<br/>App_Data/Uploads")]
 
     UI --> DocSvc
     DocSvc --> Files
     DocSvc --> Extract --> Chunker --> DB
     UI --> Search <--> DB
     UI --> AskSvc --> Search
-    AskSvc --> AI
+    AskSvc --> Router
+    Router --> Gemini
+    Router --> Groq
     AskSvc --> DB
 ```
 
-### How the Pipeline Works (Evaluation Summary)
+### Core Capabilities
 
-1. **Upload & Validation**: `FileValidationService` checks the extension, size limit (default 10 MB), and file header/signature (e.g., `%PDF-`, ZIP `word/document.xml`, PNG/JPEG magic bytes, UTF-8/text check). Files are saved with a generated GUID name inside `App_Data/Uploads` outside `wwwroot`.
-2. **Extraction & Chunking**: `PdfTextExtractor` (per-page text with page numbers, plus optional OCR fallback for embedded scanned images), `DocxTextExtractor` (paragraphs and tables), `PlainTextExtractor`, or `TesseractOcrService` extract text. `TextChunker` splits text into ~450-word chunks with 60-word overlap while preserving `ChunkIndex` and `PageNumber`.
-3. **BM25 Search & Extension Point**: `TextTokenizer` normalizes text, removes English stop-words, and tokenizes queries and passages. `Bm25SearchService` scores every indexed chunk using BM25 ($k_1=1.5, b=0.75$), multi-term coordination weighting, and phrase proximity boosts, with an `ISearchReranker` hook (`LexicalOnlySearchReranker` default) for optional semantic reranking.
-4. **Grounded Q&A & Citation Integrity**: `AskKnowledgeService` selects bounded top passages (matching context limits) and passes that exact evidence list to `OpenAiCompatibleAnswerService` (with `CitationValidator`) or `RetrievalOnlyAnswerBuilder`. Every `QuerySource` stores snapshot metadata so citations remain traceable even if a document is later deleted.
+- **AI-First Ask Knowledge (`/Ask`)**: Bounded multi-document evidence retrieval, prompt-injection neutralization (`GroundedPromptBuilder`), dual-provider synthesis (**Google Gemini** or **Groq**), independent `[Source N]` validation (`CitationValidator`), clickable source cards, and graceful fallback to grounded document evidence on outages.
+- **Document Intelligence (`/Documents`)**: Upload `.pdf`, `.docx`, `.txt`, `.jpg`, `.jpeg`, and `.png` files with content-signature validation, GUID storage outside `wwwroot`, inline Document Inspector, image previews, **Re-index** support, filename/status filtering, and cascade cleanup that preserves historical citation snapshots.
+- **Mixed PDF & Image OCR**: Prefers native selectable text for PDFs; invokes optional **Tesseract OCR** on image files and scanned PDF pages when installed, and reports `No OCR Text` (`TextUnavailable`) honestly when unavailable.
+- **Knowledge Search (`/Search`)**: Local C# BM25 scorer ($k_1 = 1.5, b = 0.75$) with stop-word removal, multi-term coordination weighting, phrase proximity bonus, near-duplicate passage suppression, file-type filter, highlighted snippets, and `SearchHistories` persistence.
+- **Protected AI & System Settings (`/Settings`)**: Restricted to local loopback requests (`127.0.0.1` / `::1`), stores browser-entered keys encrypted via ASP.NET Core Data Protection (`App_Data/ai-settings.protected.json`), never exposes saved keys, supports provider/model switching, live connectivity tests, and OCR diagnostics.
+
+## 3. Technology Stack
+
+| Layer | Technology |
+|---|---|
+| Language & Runtime | C# / .NET 8 (`net8.0`) |
+| Web Framework | ASP.NET Core Razor Pages |
+| UI | HTML5, CSS3 (`prism.css`), Bootstrap 5, vanilla JS (`prism.js`) |
+| Database & ORM | SQLite (WAL mode) + Entity Framework Core 8.0.11 |
+| Document Extraction | PdfPig (`0.1.16`), DocumentFormat.OpenXml (`3.5.1`), optional Tesseract CLI |
+| Retrieval Engine | Custom C# BM25 + near-duplicate suppression + `ISearchReranker` hook |
+| AI Providers | Google Gemini (`generateContent` API) & Groq (OpenAI-compatible `chat/completions`) |
+| Credential Protection | Environment variables, `dotnet user-secrets`, or ASP.NET Core `IDataProtectionProvider` |
+| Automated Testing | xUnit (`PRISM.Tests`) |
+
+## 4. Prerequisites, Build & Run (Windows PowerShell)
+
+### Prerequisites
+- [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (verified with `8.0.428`).
+- Optional: **Google Gemini** API key (`GEMINI_API_KEY`) and/or **Groq** API key (`GROQ_API_KEY`).
+- Optional: [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki) for image and scanned-PDF OCR.
+
+### Restore, Build & Launch
+```powershell
+dotnet restore PRISM.sln
+dotnet build PRISM.sln -c Release --no-restore
+dotnet run --project src/PRISM.Web/PRISM.Web.csproj -c Release --launch-profile http
+```
+
+Open `http://localhost:5148`.
+
+## 5. AI Provider Configuration (Groq & Google Gemini)
+
+PRISM reads provider credentials in order of precedence:
+1. Encrypted local store saved via `/Settings` (loopback-only, encrypted via `IDataProtectionProvider` in `App_Data/ai-settings.protected.json`)
+2. App configuration / `.NET User Secrets` (`Ai:Gemini:ApiKey`, `Ai:Groq:ApiKey`)
+3. Environment variables (`GEMINI_API_KEY` or `GOOGLE_API_KEY`, `GROQ_API_KEY`)
+
+### Option A: Environment Variables (Recommended for Local Runs)
+```powershell
+# Google Gemini
+$env:Ai__ActiveProvider = "Gemini"
+$env:GEMINI_API_KEY = "<your-gemini-api-key>"
+
+# Groq
+$env:Ai__ActiveProvider = "Groq"
+$env:GROQ_API_KEY = "<your-groq-api-key>"
+```
+
+### Option B: `.NET User Secrets`
+```powershell
+dotnet user-secrets set "Ai:ActiveProvider" "Gemini" --project src/PRISM.Web/PRISM.Web.csproj
+dotnet user-secrets set "Ai:Gemini:Model" "gemini-2.5-flash" --project src/PRISM.Web/PRISM.Web.csproj
+dotnet user-secrets set "Ai:Gemini:ApiKey" "<your-gemini-api-key>" --project src/PRISM.Web/PRISM.Web.csproj
+
+dotnet user-secrets set "Ai:Groq:Model" "llama-3.3-70b-versatile" --project src/PRISM.Web/PRISM.Web.csproj
+dotnet user-secrets set "Ai:Groq:ApiKey" "<your-groq-api-key>" --project src/PRISM.Web/PRISM.Web.csproj
+```
+
+### Option C: Protected `/Settings` Page (Localhost Only)
+Navigate to `http://localhost:5148/Settings` to choose `Auto`, `Gemini`, or `Groq`, enter or clear keys safely, and run **Test Connection**. Remote non-loopback requests to `/Settings` receive `403 Forbidden`.
+
+## 6. Optional Tesseract OCR Setup (Windows)
+
+1. Install Tesseract OCR (e.g., to `C:\Program Files\Tesseract-OCR\tesseract.exe`) or add `tesseract.exe` to `PATH`.
+2. Optionally set `Ocr:TesseractExecutablePath` and `Ocr:TessdataPath` in `src/PRISM.Web/appsettings.json`.
+3. Upload PNG/JPEG images or scanned PDFs, or click **Re-index** on an existing document in `/Documents`.
 
 ## 7. Database Overview
 
-SQLite database file: `src/PRISM.Web/App_Data/prism.db` (initialized and safely upgraded on startup via `PrismDatabaseMigrator.EnsureInitializedAndMigratedAsync`).
+SQLite file: `src/PRISM.Web/App_Data/prism.db` (initialized and upgraded safely on startup by `PrismDatabaseMigrator`).
 
-- **`Documents`**: File metadata, generated `StoredFileName`, `ExtractedText`, `ProcessingStatus` (`Pending`, `Processed`, `TextUnavailable`, `Failed`), `ProcessingMessage`, `PageCount`, `UploadedAt`.
-- **`DocumentChunks`**: `DocumentId` (FK with cascade delete), `Content`, `ChunkIndex`, `PageNumber`, `WordCount`, `CreatedAt`.
-- **`QueryHistories`**: `Question`, `Answer`, `AnswerMode` (`RetrievalOnly`, `AiGenerated`), `ModelUsed`, `CreatedAt`.
-- **`QuerySources`**: Links `QueryHistoryId` (cascade delete) and nullable `DocumentChunkId` (`ON DELETE SET NULL`), plus snapshot columns (`DocumentIdSnapshot`, `DocumentNameSnapshot`, `ChunkIndexSnapshot`, `PageNumberSnapshot`, `ExcerptSnapshot`) to preserve historical citations.
-- **`SearchHistories`**: Records user search queries, result counts, and timestamps for Dashboard quick access.
+- **`Documents`**: File metadata, generated `StoredFileName`, `ExtractedText`, `ProcessingStatus`, `ProcessingMessage`, `PageCount`, `UploadedAt`.
+- **`DocumentChunks`**: `DocumentId` (cascade delete), `Content`, `ChunkIndex`, `PageNumber`, `WordCount`, `CreatedAt`.
+- **`QueryHistories`**: `Question`, `Answer`, `AnswerMode`, `ModelUsed`, `CreatedAt`.
+- **`QuerySources`**: Nullable `DocumentChunkId` (`ON DELETE SET NULL`) plus snapshot fields (`DocumentIdSnapshot`, `DocumentNameSnapshot`, `ChunkIndexSnapshot`, `PageNumberSnapshot`, `ExcerptSnapshot`) so historical citations remain readable if source documents are deleted.
+- **`SearchHistories`**: Search query, hit count, and timestamp.
 
-## 8. Installation Prerequisites
+## 8. Testing & Demonstration
 
-- Windows 10/11 (or Linux/macOS)
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (verified with .NET SDK `8.0.428`)
-- Optional: [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki) for extracting text from `.jpg`/`.jpeg`/`.png` images
-- Optional: An OpenAI-compatible API key/endpoint (not required to run or demonstrate PRISM)
-
-## 9. How to Restore, Build, and Run (Windows PowerShell)
-
-```powershell
-# 1. Restore dependencies and build the solution
-dotnet restore PRISM.sln
-dotnet build PRISM.sln
-
-# 2. Run the web application
-dotnet run --project src/PRISM.Web/PRISM.Web.csproj --launch-profile http
-```
-
-Then open your browser to:
-
-```text
-http://localhost:5148
-```
-
-*(If running with the `https` profile, the URLs are `https://localhost:7058` and `http://localhost:5148`.)*
-
-## 10. How to Upload, Search, and Ask Knowledge
-
-1. Open **My Documents**, drag and drop (or browse for) `.pdf`, `.docx`, `.txt`, `.jpg`, `.jpeg`, or `.png` files, and click **Upload & Process**.
-2. Click **Inspect** on any document to view its processing status, image preview (for images), and indexed passages.
-3. Open **Search**, enter keywords or a phrase, and click **Search** to see ranked passages with highlighted terms and **Inspect Source** links.
-4. Open **Ask Knowledge**, enter a question (or click a suggested prompt), and submit. Review the grounded answer and click **Open Source Passage** on any cited reference to verify it in the original document.
-
-## 11. Optional AI Configuration
-
-PRISM works out of the box without any API keys using Retrieval-Only mode. To enable AI synthesis with an OpenAI-compatible endpoint, configure credentials via `dotnet user-secrets` or environment variables (never hardcode keys in `appsettings.json`):
-
-```powershell
-# Option A: Using environment variables in the current PowerShell session
-$env:AiProvider__Enabled = "true"
-$env:AiProvider__BaseUrl = "https://api.openai.com/v1"
-$env:AiProvider__Model = "gpt-4o-mini"
-$env:AiProvider__ApiKey = "<your-api-key>"
-
-dotnet run --project src/PRISM.Web/PRISM.Web.csproj --launch-profile http
-```
-
-Or using .NET User Secrets:
-
-```powershell
-dotnet user-secrets init --project src/PRISM.Web/PRISM.Web.csproj
-dotnet user-secrets set "AiProvider:BaseUrl" "https://api.openai.com/v1" --project src/PRISM.Web/PRISM.Web.csproj
-dotnet user-secrets set "AiProvider:Model" "gpt-4o-mini" --project src/PRISM.Web/PRISM.Web.csproj
-dotnet user-secrets set "AiProvider:ApiKey" "<your-api-key>" --project src/PRISM.Web/PRISM.Web.csproj
-```
-
-## 12. OCR Configuration and Limitations
-
-- Image upload and preview work out of the box for `.jpg`, `.jpeg`, and `.png`.
-- Text extraction from images uses **Tesseract OCR** via `TesseractOcrService`. It automatically checks `Ocr:TesseractExecutablePath`, `C:\Program Files\Tesseract-OCR\tesseract.exe`, `C:\Program Files (x86)\Tesseract-OCR\tesseract.exe`, and `PATH`.
-- If Tesseract OCR is not installed, PRISM preserves the uploaded image and preview and honestly marks the document status as `Image · No OCR` (`TextUnavailable`), never pretending text was extracted.
-- To configure a custom Tesseract path, set `Ocr:TesseractExecutablePath` (and optionally `Ocr:TessdataPath`) in `src/PRISM.Web/appsettings.json`.
-
-## 13. Testing Methodology & Automated Verification
-
-PRISM includes an xUnit test suite (`tests/PRISM.Tests`) using isolated temporary directories and temporary SQLite databases (`TempPrismEnvironment`) so developer data is never modified:
-
-- **Extraction & Validation (`ExtractionAndValidationTests`)**: Verifies multi-page PDF text & page-number extraction, DOCX paragraph extraction, UTF-8 TXT extraction, rejection of unsupported/empty/oversized/spoofed files, and 450-word overlapping chunk generation.
-- **Persistence, Images & Search (`DocumentPersistenceAndSearchTests`)**: Verifies SQLite persistence and cascade deletion, BM25 relevance ranking and snippet highlighting, image upload preview without OCR text fabrication, and duplicate/path-traversal filename sanitization.
-- **Grounded Q&A & Fallback (`AskKnowledgeAndAiTests`)**: Verifies retrieval of real document chunks with citations, automatic fallback to deterministic retrieval-only mode when AI is unconfigured or errors occur, and OpenAI-compatible response parsing via HTTP test handlers.
+Run the automated xUnit suite (uses isolated temporary directories/databases):
 
 ```powershell
 dotnet test PRISM.sln -c Release
 ```
 
-## 14. Security & Privacy
+- Follow the [Demonstration Guide](docs/DEMONSTRATION_GUIDE.md) using [`samples/PRISM_Sample_Knowledge_Base.txt`](samples/PRISM_Sample_Knowledge_Base.txt).
+- See [Troubleshooting](docs/TROUBLESHOOTING.md) for common upload, OCR, and provider diagnostics.
 
-- Uploaded files are validated by content signature (`FileValidationService`) and saved under GUID filenames inside `App_Data/Uploads/` outside `wwwroot`.
-- Image previews resolve canonicalized paths and enforce directory-boundary containment to prevent path traversal.
-- Search and document indexing run completely offline; external HTTP requests occur only when `AiProvider` credentials are explicitly configured and a question is submitted.
-- Local databases (`App_Data/`), user uploads, and `appsettings.Development.json` are excluded via `.gitignore`.
+## 9. Security & Privacy
 
-## 15. Academic Demonstration Workflow & Troubleshooting
+- Magic-byte file signature checks, GUID filenames, `App_Data/Uploads` storage outside `wwwroot`, and canonical path-traversal guards.
+- Security response headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: SAMEORIGIN`).
+- Gemini keys are sent via `x-goog-api-key` header (never URL query strings); logs never record API keys or full document contents.
+- Retrieved passages are wrapped in `<retrieved_document>` delimiters with tag neutralization to resist prompt injection.
 
-- Follow the step-by-step [Demonstration Guide](docs/DEMONSTRATION_GUIDE.md) using the included sample file [`samples/PRISM_Sample_Knowledge_Base.txt`](samples/PRISM_Sample_Knowledge_Base.txt).
-- See the [Troubleshooting Guide](docs/TROUBLESHOOTING.md) for common upload, OCR, and AI fallback questions.
+## 10. Current Limitations
 
-## 16. Current Limitations & Future Enhancements
+- Lexical BM25 retrieval (not dense vector search) is used so PRISM runs comfortably on ~4 GB RAM laptops without external vector databases.
+- Tesseract OCR requires local installation for image and scanned-PDF text extraction.
+- Single-user local architecture (no multi-tenant user accounts); `/Settings` is restricted to local loopback access.
 
-- **Current Limitations**:
-  - Tesseract OCR for images and scanned PDF pages requires Tesseract to be installed locally; when unavailable, PRISM preserves uploads and marks `TextUnavailable` without fabricating text.
-  - BM25 search is lexical (normalized token and phrase matching) rather than semantic vector embedding search, keeping memory usage suitable for 4 GB RAM laptops without external vector databases.
-  - Designed as a single-user local academic prototype without multi-user authentication.
-- **Future Enhancements**:
-  - Optional lightweight embedding reranker plugged into `ISearchReranker` when local hardware or API configuration permits.
-  - Exportable citation summaries for academic study notes.
-
-## 17. License
+## 11. License
 
 PRISM is released under the [MIT License](LICENSE).

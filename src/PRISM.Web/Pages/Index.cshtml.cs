@@ -32,6 +32,7 @@ public class IndexModel : PageModel
     public IReadOnlyList<SearchHistoryItemDto> RecentSearches { get; private set; } = Array.Empty<SearchHistoryItemDto>();
     public IReadOnlyList<QueryHistoryDto> RecentQuestions { get; private set; } = Array.Empty<QueryHistoryDto>();
     public bool IsAiConfigured { get; private set; }
+    public string? ActiveProviderName { get; private set; }
     public string? ConfiguredModel { get; private set; }
     public bool IsOcrAvailable { get; private set; }
 
@@ -41,6 +42,7 @@ public class IndexModel : PageModel
         RecentSearches = await _searchHistoryService.GetRecentSearchesAsync(5, cancellationToken);
         RecentQuestions = await _askKnowledgeService.GetRecentHistoryAsync(4, cancellationToken);
         IsAiConfigured = _answerService.IsAiConfigured();
+        ActiveProviderName = _answerService.ActiveProviderName;
         ConfiguredModel = _answerService.ConfiguredModelName;
         IsOcrAvailable = _ocrService.IsAvailable();
     }

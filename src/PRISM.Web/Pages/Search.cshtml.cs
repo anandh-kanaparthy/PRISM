@@ -20,6 +20,9 @@ public class SearchModel : PageModel
     [BindProperty(SupportsGet = true)]
     public string? Q { get; set; }
 
+    [BindProperty(SupportsGet = true)]
+    public string? Type { get; set; }
+
     public SearchResponse SearchResult { get; private set; } = new(string.Empty, 0, Array.Empty<SearchHit>());
     public IReadOnlyList<SearchHistoryItemDto> RecentSearches { get; private set; } = Array.Empty<SearchHistoryItemDto>();
 
@@ -27,7 +30,11 @@ public class SearchModel : PageModel
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
-        SearchResult = await _searchService.SearchAsync(Q ?? string.Empty, maxResults: 25, cancellationToken);
+        SearchResult = await _searchService.SearchAsync(
+            Q ?? string.Empty,
+            maxResults: 25,
+            cancellationToken: cancellationToken,
+            fileExtensionFilter: Type);
 
         if (HasQuery)
         {

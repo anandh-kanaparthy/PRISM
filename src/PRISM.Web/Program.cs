@@ -11,11 +11,14 @@ using PRISM.Web.Services.Search;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddRazorPages();
+builder.Services.AddDataProtection();
 
 builder.Services.Configure<StorageOptions>(
     builder.Configuration.GetSection(StorageOptions.SectionName));
 builder.Services.Configure<OcrOptions>(
     builder.Configuration.GetSection(OcrOptions.SectionName));
+builder.Services.Configure<AiSettingsOptions>(
+    builder.Configuration.GetSection(AiSettingsOptions.SectionName));
 builder.Services.Configure<AiProviderOptions>(
     builder.Configuration.GetSection(AiProviderOptions.SectionName));
 
@@ -53,7 +56,13 @@ builder.Services.AddSingleton<ISearchReranker, LexicalOnlySearchReranker>();
 builder.Services.AddScoped<IKnowledgeSearchService, Bm25SearchService>();
 builder.Services.AddScoped<ISearchHistoryService, SearchHistoryService>();
 
-builder.Services.AddHttpClient<IAnswerGenerationService, OpenAiCompatibleAnswerService>();
+builder.Services.AddSingleton<IAiSettingsStore, ProtectedAiSettingsStore>();
+builder.Services.AddHttpClient<GroqProviderAdapter>();
+builder.Services.AddHttpClient<GeminiProviderAdapter>();
+builder.Services.AddTransient<IAiProviderAdapter>(sp => sp.GetRequiredService<GroqProviderAdapter>());
+builder.Services.AddTransient<IAiProviderAdapter>(sp => sp.GetRequiredService<GeminiProviderAdapter>());
+builder.Services.AddScoped<IDualProviderAnswerService, DualProviderAnswerService>();
+builder.Services.AddScoped<IAnswerGenerationService>(sp => sp.GetRequiredService<IDualProviderAnswerService>());
 builder.Services.AddScoped<IAskKnowledgeService, AskKnowledgeService>();
 
 var app = builder.Build();
@@ -62,6 +71,26 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<PrismDbContext>();
     await PrismDatabaseMigrator.EnsureInitializedAndMigratedAsync(db);
+
+    // Safe startup configuration check (never logs secret keys)
+    var settingsStore = scope.ServiceProvider.GetRequiredService<IAiSettingsStore>();
+    var aiSettings = settingsStore.GetEffectiveSettings();
+    var startupLogger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("PRISM.Startup");
+    if (aiSettings.ResolvedProvider.HasValue)
+    {
+        var activeCfg = aiSettings.ResolvedProvider == AiProviderKind.Groq ? aiSettings.Groq : aiSettings.Gemini;
+        startupLogger.LogInformation(
+            "AI synthesis active: {Provider} ({Model}) via {KeySource}.",
+            activeCfg.Kind,
+            activeCfg.Model,
+            activeCfg.KeySource);
+    }
+    else
+    {
+        startupLogger.LogInformation(
+            "AI synthesis is not yet configured (Selection={Selection}). Grounded evidence retrieval remains active.",
+            aiSettings.ActiveSelection);
+    }
 }
 
 if (!app.Environment.IsDevelopment())

@@ -26,6 +26,7 @@ public class AskModel : PageModel
 
     public IReadOnlyList<QueryHistoryDto> History { get; private set; } = Array.Empty<QueryHistoryDto>();
     public bool IsAiConfigured { get; private set; }
+    public string? ActiveProviderName { get; private set; }
     public string? ConfiguredModel { get; private set; }
     public int IndexedChunksCount { get; private set; }
 
@@ -63,6 +64,7 @@ public class AskModel : PageModel
     {
         History = await _askService.GetRecentHistoryAsync(20, cancellationToken);
         IsAiConfigured = _answerService.IsAiConfigured();
+        ActiveProviderName = _answerService.ActiveProviderName;
         ConfiguredModel = _answerService.ConfiguredModelName;
         var stats = await _documentService.GetDashboardStatsAsync(cancellationToken);
         IndexedChunksCount = stats.TotalChunks;

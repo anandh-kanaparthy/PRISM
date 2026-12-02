@@ -262,4 +262,27 @@ public class DocumentPersistenceAndSearchTests
             if (File.Exists(tempDbPath)) File.Delete(tempDbPath);
         }
     }
+
+    [Fact]
+    public async Task ReindexDocumentAndMetadataFilter_UpdatesChunksAndFiltersByExtension()
+    {
+        using var env = new TempPrismEnvironment();
+        var docService = CreateDocumentService(env);
+
+        var txtPath = env.CreateSampleTxt("guide.txt", "PRISM indexes text passages and supports re-indexing.");
+        var pdfPath = env.CreateSamplePdf("slides.pdf", "PRISM supports PDF extraction and metadata filtering.");
+
+        await using (var s1 = File.OpenRead(txtPath)) await docService.UploadAndProcessAsync("guide.txt", s1, s1.Length);
+        await using (var s2 = File.OpenRead(pdfPath)) await docService.UploadAndProcessAsync("slides.pdf", s2, s2.Length);
+
+        var txtDoc = (await docService.GetAllSummariesAsync()).First(d => d.OriginalFileName == "guide.txt");
+        var reindexed = await docService.ReindexAsync(txtDoc.Id);
+        Assert.True(reindexed.Success);
+        Assert.Contains("Re-indexed", reindexed.Message);
+
+        var search = new Bm25SearchService(env.DbContext);
+        var pdfOnly = await search.SearchAsync("PRISM", fileExtensionFilter: ".pdf");
+        var hit = Assert.Single(pdfOnly.Hits);
+        Assert.Equal("slides.pdf", hit.DocumentName);
+    }
 }

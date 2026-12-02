@@ -50,7 +50,12 @@ public sealed class LexicalOnlySearchReranker : ISearchReranker
 
 public interface IKnowledgeSearchService
 {
-    Task<SearchResponse> SearchAsync(string query, int maxResults = 20, CancellationToken cancellationToken = default);
+    Task<SearchResponse> SearchAsync(
+        string query,
+        int maxResults = 20,
+        CancellationToken cancellationToken = default,
+        string? fileExtensionFilter = null,
+        int? documentIdFilter = null);
 }
 
 public class Bm25SearchService : IKnowledgeSearchService
@@ -67,7 +72,12 @@ public class Bm25SearchService : IKnowledgeSearchService
         _reranker = reranker ?? new LexicalOnlySearchReranker();
     }
 
-    public async Task<SearchResponse> SearchAsync(string query, int maxResults = 20, CancellationToken cancellationToken = default)
+    public async Task<SearchResponse> SearchAsync(
+        string query,
+        int maxResults = 20,
+        CancellationToken cancellationToken = default,
+        string? fileExtensionFilter = null,
+        int? documentIdFilter = null)
     {
         if (string.IsNullOrWhiteSpace(query))
         {
@@ -79,9 +89,23 @@ public class Bm25SearchService : IKnowledgeSearchService
         var distinctQueryTerms = queryTokens.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var normalizedPhrase = TextTokenizer.NormalizeText(query);
 
-        var chunks = await _db.DocumentChunks
+        var chunkQuery = _db.DocumentChunks
             .AsNoTracking()
-            .Where(c => c.Document.ProcessingStatus == ProcessingStatus.Processed)
+            .Where(c => c.Document.ProcessingStatus == ProcessingStatus.Processed);
+
+        if (!string.IsNullOrWhiteSpace(fileExtensionFilter))
+        {
+            var ext = fileExtensionFilter.Trim();
+            if (!ext.StartsWith('.')) ext = "." + ext;
+            chunkQuery = chunkQuery.Where(c => c.Document.FileExtension == ext.ToLower());
+        }
+
+        if (documentIdFilter.HasValue)
+        {
+            chunkQuery = chunkQuery.Where(c => c.DocumentId == documentIdFilter.Value);
+        }
+
+        var chunks = await chunkQuery
             .Select(c => new ChunkIndexRecord(
                 c.Id,
                 c.DocumentId,
@@ -189,18 +213,89 @@ public class Bm25SearchService : IKnowledgeSearchService
                 matchedTerms));
         }
 
-        var ranked = scoredHits
+        var ordered = scoredHits
             .OrderByDescending(h => h.Score)
             .ThenBy(h => h.DocumentId)
             .ThenBy(h => h.ChunkIndex)
-            .Take(Math.Clamp(maxResults, 1, 100))
             .ToList();
+
+        var ranked = SuppressNearDuplicates(ordered, Math.Clamp(maxResults, 1, 100));
 
         var finalHits = _reranker.IsSemanticRerankingEnabled && ranked.Count > 1
             ? await _reranker.RerankAsync(query.Trim(), ranked, cancellationToken)
             : ranked;
 
         return new SearchResponse(query.Trim(), chunks.Count, finalHits);
+    }
+
+    private static List<SearchHit> SuppressNearDuplicates(List<SearchHit> orderedHits, int maxResults)
+    {
+        if (orderedHits.Count <= 1)
+        {
+            return orderedHits.Take(maxResults).ToList();
+        }
+
+        var selected = new List<SearchHit>(Math.Min(maxResults, orderedHits.Count));
+        var selectedTokenSetsByDoc = new Dictionary<int, List<HashSet<string>>>();
+
+        foreach (var hit in orderedHits)
+        {
+            var tokenSet = TextTokenizer.Tokenize(hit.FullContent, removeStopWords: true)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var isNearDuplicate = false;
+            if (selectedTokenSetsByDoc.TryGetValue(hit.DocumentId, out var existingSets))
+            {
+                foreach (var existing in existingSets)
+                {
+                    if (ComputeJaccardSimilarity(existing, tokenSet) >= 0.85)
+                    {
+                        isNearDuplicate = true;
+                        break;
+                    }
+                }
+            }
+
+            if (isNearDuplicate)
+            {
+                continue;
+            }
+
+            selected.Add(hit);
+            if (!selectedTokenSetsByDoc.TryGetValue(hit.DocumentId, out var list))
+            {
+                list = new List<HashSet<string>>();
+                selectedTokenSetsByDoc[hit.DocumentId] = list;
+            }
+            list.Add(tokenSet);
+
+            if (selected.Count >= maxResults)
+            {
+                break;
+            }
+        }
+
+        return selected;
+    }
+
+    private static double ComputeJaccardSimilarity(HashSet<string> a, HashSet<string> b)
+    {
+        if (a.Count == 0 || b.Count == 0)
+        {
+            return 0.0;
+        }
+
+        var intersection = 0;
+        foreach (var item in a)
+        {
+            if (b.Contains(item))
+            {
+                intersection++;
+            }
+        }
+
+        var union = a.Count + b.Count - intersection;
+        return union == 0 ? 0.0 : intersection / (double)union;
     }
 
     public static IReadOnlyList<SnippetSegment> BuildHighlightedSnippet(

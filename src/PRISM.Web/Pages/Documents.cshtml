@@ -9,13 +9,15 @@
     <div>
         <h1 class="prism-page-title">My Documents</h1>
         <p class="prism-page-subtitle">
-            Upload, inspect, and manage files in your personal knowledge repository.
+            Upload, inspect, re-index, and manage files in your knowledge repository.
         </p>
     </div>
     <div class="d-flex align-items-center gap-2">
-        <span class="prism-badge @(Model.IsOcrAvailable ? "prism-badge-success" : "prism-badge-neutral")">
-            @(Model.IsOcrAvailable ? "Image OCR Ready" : "OCR Not Installed (Image Preview Only)")
-        </span>
+        @if (Model.IsOcrAvailable)
+        {
+            <span class="prism-badge prism-badge-success">OCR Enabled</span>
+        }
+        <span class="prism-badge prism-badge-neutral">@Model.Documents.Count Document(s)</span>
     </div>
 </div>
 
@@ -101,6 +103,10 @@
                     </div>
                 </div>
                 <div class="d-flex gap-2">
+                    <form method="post" asp-page-handler="Reindex" class="d-inline">
+                        <input type="hidden" name="documentId" value="@doc.Id" />
+                        <button type="submit" class="btn btn-sm btn-outline-primary">Re-index</button>
+                    </form>
                     <a asp-page="/Documents" class="btn btn-sm btn-outline-secondary">Close Inspector</a>
                     <button type="button"
                             class="btn btn-sm btn-outline-danger"

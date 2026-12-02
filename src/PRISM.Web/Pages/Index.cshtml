@@ -9,28 +9,27 @@
     <div class="d-flex flex-column flex-lg-row align-items-lg-center justify-content-between gap-4">
         <div>
             <span class="badge rounded-pill text-bg-info bg-opacity-25 text-info border border-info border-opacity-25 mb-2 px-3 py-1">
-                Personal Research &amp; Information Synthesis Manager
+                Smart Document Intelligence &amp; AI Knowledge Retrieval
             </span>
             <h1 class="h2 fw-bold mb-2 text-white">Welcome to PRISM</h1>
             <p class="mb-0">
-                Upload PDFs, Word documents, plain text notes, and images into your local knowledge base.
-                PRISM extracts and indexes passages in SQLite so you can search instantly and ask source-grounded questions.
+                Upload PDFs, Word documents, text notes, and images. PRISM extracts and indexes passages locally, retrieves relevant evidence, and synthesizes citation-backed answers.
             </p>
         </div>
         <div class="d-flex flex-wrap gap-2 flex-shrink-0">
-            <a asp-page="/Documents" class="btn btn-primary px-3 py-2 fw-semibold d-inline-flex align-items-center gap-2">
+            <a asp-page="/Ask" class="btn btn-primary px-3 py-2 fw-semibold d-inline-flex align-items-center gap-2">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                </svg>
+                Ask Knowledge
+            </a>
+            <a asp-page="/Documents" class="btn btn-outline-light px-3 py-2 fw-semibold d-inline-flex align-items-center gap-2">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                     <polyline points="17 8 12 3 7 8"></polyline>
                     <line x1="12" y1="3" x2="12" y2="15"></line>
                 </svg>
-                Upload Document
-            </a>
-            <a asp-page="/Ask" class="btn btn-outline-light px-3 py-2 fw-semibold d-inline-flex align-items-center gap-2">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-                </svg>
-                Ask Knowledge
+                Upload Documents
             </a>
         </div>
     </div>
@@ -219,26 +218,29 @@
                 <hr class="my-3" />
 
                 <div class="small">
-                    <div class="fw-semibold mb-2 text-dark">System Runtime Status</div>
-                    <div class="d-flex justify-content-between py-1 border-bottom">
-                        <span class="text-muted">Search Engine</span>
-                        <span class="fw-medium text-success">Local BM25 Active</span>
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="fw-semibold text-dark">Workspace Capabilities</span>
+                        <a asp-page="/Settings" class="small text-decoration-none">Settings</a>
                     </div>
                     <div class="d-flex justify-content-between py-1 border-bottom">
-                        <span class="text-muted">Answer Mode</span>
+                        <span class="text-muted">AI Synthesis</span>
                         @if (Model.IsAiConfigured)
                         {
-                            <span class="fw-medium text-success">AI (@Model.ConfiguredModel)</span>
+                            <span class="fw-medium text-success">@Model.ActiveProviderName (@Model.ConfiguredModel)</span>
                         }
                         else
                         {
-                            <span class="fw-medium text-primary">Retrieval-Only Fallback</span>
+                            <a asp-page="/Settings" class="fw-medium text-primary text-decoration-none">Configure in Settings</a>
                         }
                     </div>
                     <div class="d-flex justify-content-between py-1 border-bottom">
-                        <span class="text-muted">Image &amp; Scanned PDF OCR</span>
+                        <span class="text-muted">Knowledge Index</span>
+                        <span class="fw-medium text-success">Active (@Model.Stats.TotalChunks passages)</span>
+                    </div>
+                    <div class="d-flex justify-content-between py-1 border-bottom">
+                        <span class="text-muted">Document OCR</span>
                         <span class="fw-medium @(Model.IsOcrAvailable ? "text-success" : "text-secondary")">
-                            @(Model.IsOcrAvailable ? "Tesseract Ready" : "Not Installed (Preview Only)")
+                            @(Model.IsOcrAvailable ? "Tesseract Ready" : "Optional (Settings)")
                         </span>
                     </div>
                     <div class="d-flex justify-content-between py-1">

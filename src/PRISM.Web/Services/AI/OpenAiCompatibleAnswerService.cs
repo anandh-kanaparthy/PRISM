@@ -26,6 +26,7 @@ public class OpenAiCompatibleAnswerService : IAnswerGenerationService
     }
 
     public string? ConfiguredModelName => IsAiConfigured() ? _options.Model!.Trim() : null;
+    public string? ActiveProviderName => IsAiConfigured() ? "OpenAI-Compatible" : null;
 
     public bool IsAiConfigured()
     {

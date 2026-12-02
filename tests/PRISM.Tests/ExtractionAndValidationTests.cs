@@ -160,6 +160,25 @@ public class ExtractionAndValidationTests
         Assert.Single(withOcr.Pages);
         Assert.Equal(1, withOcr.Pages[0].PageNumber);
         Assert.Contains("Scanned lecture notes on SQLite", withOcr.ExtractedText);
+
+        // Mixed PDF (Page 1 text + Page 2 scanned image) -> extracts both preserving exact page numbers
+        var mixedPdfPath = Path.Combine(env.RootDirectory, "mixed.pdf");
+        var mixedBuilder = new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+        var font = mixedBuilder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
+        var textPage = mixedBuilder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
+        textPage.AddText("Selectable text on page one.", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 740), font);
+        var imgPage = mixedBuilder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
+        imgPage.AddPng(pngBytes, new UglyToad.PdfPig.Core.PdfRectangle(50, 500, 150, 600));
+        File.WriteAllBytes(mixedPdfPath, mixedBuilder.Build());
+
+        var mixedResult = await new PdfTextExtractor(new FakeOcrService(available: true, extractedText: "OCR text from page two."))
+            .ExtractAsync(mixedPdfPath);
+        Assert.True(mixedResult.Success);
+        Assert.Equal(2, mixedResult.Pages.Count);
+        Assert.Equal(1, mixedResult.Pages[0].PageNumber);
+        Assert.Contains("Selectable text on page one", mixedResult.Pages[0].Text);
+        Assert.Equal(2, mixedResult.Pages[1].PageNumber);
+        Assert.Contains("OCR text from page two", mixedResult.Pages[1].Text);
     }
 
     private sealed class FakeOcrService : IOcrService
