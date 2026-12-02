@@ -219,8 +219,8 @@
                             <th>File</th>
                             <th>Type</th>
                             <th>Status</th>
-                            <th>Passages</th>
-                            <th>Uploaded</th>
+                            <th class="text-center">Passages</th>
+                            <th class="d-none d-lg-table-cell">Uploaded</th>
                             <th class="text-end">Actions</th>
                         </tr>
                     </thead>
@@ -229,9 +229,14 @@
                         {
                             <tr>
                                 <td>
-                                    <div class="fw-semibold">@doc.OriginalFileName</div>
-                                    <div class="small text-muted text-truncate" style="max-width: 360px;" title="@doc.ProcessingMessage">
+                                    <div class="fw-semibold text-truncate" style="max-width: min(320px, 38vw);" title="@doc.OriginalFileName">
+                                        @doc.OriginalFileName
+                                    </div>
+                                    <div class="small text-muted text-truncate" style="max-width: min(320px, 38vw);" title="@doc.ProcessingMessage">
                                         @doc.ProcessingMessage
+                                    </div>
+                                    <div class="small text-muted d-lg-none">
+                                        @doc.UploadedAt.ToLocalTime().ToString("MMM d, yyyy HH:mm")
                                     </div>
                                 </td>
                                 <td>
@@ -245,21 +250,21 @@
                                     }
                                     else if (doc.ProcessingStatus == ProcessingStatus.TextUnavailable)
                                     {
-                                        <span class="prism-badge prism-badge-warning">Image · No OCR</span>
+                                        <span class="prism-badge prism-badge-warning">No OCR Text</span>
                                     }
                                     else
                                     {
                                         <span class="prism-badge prism-badge-danger">Failed</span>
                                     }
                                 </td>
-                                <td class="fw-medium">
+                                <td class="fw-medium text-center">
                                     @doc.ChunkCount
                                     @if (doc.PageCount.HasValue)
                                     {
                                         <div class="small text-muted">@doc.PageCount.Value p.</div>
                                     }
                                 </td>
-                                <td class="small text-muted">@doc.UploadedAt.ToLocalTime().ToString("MMM d, yyyy HH:mm")</td>
+                                <td class="small text-muted d-none d-lg-table-cell">@doc.UploadedAt.ToLocalTime().ToString("MMM d, yyyy HH:mm")</td>
                                 <td class="text-end">
                                     <div class="d-inline-flex gap-1">
                                         <a asp-page="/Documents" asp-route-viewId="@doc.Id" class="btn btn-sm btn-outline-primary">
