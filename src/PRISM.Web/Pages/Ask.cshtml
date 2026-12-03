@@ -1,6 +1,7 @@
 @page
 @model AskModel
 @using PRISM.Web.Models
+@using PRISM.Web.Services.AI
 @{
     ViewData["Title"] = "Ask Knowledge";
 }
@@ -157,7 +158,9 @@ else
                         </div>
                     </div>
 
-                    <div class="prism-answer-box mb-4">@item.Answer</div>
+                    <div class="prism-answer-box mb-4">
+                        @MarkdownAnswerRenderer.Render(item.Answer, item.Id, item.Sources)
+                    </div>
 
                     <div>
                         <div class="small fw-bold text-uppercase text-muted mb-2">
@@ -185,7 +188,7 @@ else
                                 @foreach (var src in item.Sources)
                                 {
                                     <div class="col-12 col-lg-6">
-                                        <div class="prism-source-card h-100 d-flex flex-column justify-content-between">
+                                        <div id="answer-@item.Id-source-@src.SourceNumber" class="prism-source-card h-100 d-flex flex-column justify-content-between">
                                             <div>
                                                 <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
                                                     <span class="prism-badge prism-badge-cyan">Source @src.SourceNumber</span>

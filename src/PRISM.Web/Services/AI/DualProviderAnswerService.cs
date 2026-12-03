@@ -94,7 +94,7 @@ public class DualProviderAnswerService : IDualProviderAnswerService
                 userPrompt,
                 effective.TimeoutSeconds,
                 effective.MaxRetries,
-                MaxOutputTokens: 2048),
+                MaxOutputTokens: 4096),
             cancellationToken);
 
         if (!response.Success || string.IsNullOrWhiteSpace(response.Content))

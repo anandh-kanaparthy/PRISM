@@ -304,9 +304,123 @@ public class DualProviderAiTests
         Assert.False(badModelRes.Success);
         Assert.Contains("404", badModelRes.Message);
 
-        var okRes = await service.TestConnectivityAsync(AiProviderKind.Gemini, "gemini-2.5-flash", "AIza-valid-test");
+        var okRes = await service.TestConnectivityAsync(AiProviderKind.Gemini, "gemini-3.5-flash-lite", "AIza-valid-test");
         Assert.True(okRes.Success);
         Assert.Contains("Connected to Google Gemini", okRes.Message);
+        Assert.Contains("gemini-3.5-flash-lite", okRes.Message);
+    }
+
+    [Fact]
+    public async Task GroqProviderAdapter_ConnectivityUsesSufficientBudgetAndReportsLengthAndErrorDiagnostics()
+    {
+        int? observedMaxTokens = null;
+        var handler = new RecordingHttpMessageHandler((req, body) =>
+        {
+            using var parsed = JsonDocument.Parse(body!);
+            observedMaxTokens = parsed.RootElement.GetProperty("max_tokens").GetInt32();
+            var model = parsed.RootElement.GetProperty("model").GetString();
+
+            if (model == "exhausted-model")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """{"choices":[{"finish_reason":"length","message":{"content":"","reasoning":"thinking..."}}]}""",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            if (model == "bad-groq-model")
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound)
+                {
+                    Content = new StringContent(
+                        """{"error":{"message":"The model does not exist."}}""",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"choices":[{"finish_reason":"stop","message":{"content":"OK","reasoning":"brief"}}]}""",
+                    Encoding.UTF8,
+                    "application/json")
+            };
+        });
+
+        var adapter = new GroqProviderAdapter(new HttpClient(handler));
+        var okConfig = new EffectiveProviderConfig(
+            AiProviderKind.Groq,
+            "https://api.groq.com/openai/v1/chat/completions",
+            "openai/gpt-oss-20b",
+            "gsk_test_key",
+            "Encrypted Local Store",
+            true,
+            null);
+
+        var okResult = await adapter.TestConnectivityAsync(okConfig, 20);
+        Assert.True(okResult.Success);
+        Assert.True(observedMaxTokens >= 512);
+        Assert.Contains("openai/gpt-oss-20b", okResult.Message);
+
+        var exhaustedResult = await adapter.TestConnectivityAsync(okConfig with { Model = "exhausted-model" }, 20);
+        Assert.False(exhaustedResult.Success);
+        Assert.Contains("finish_reason: length", exhaustedResult.Message);
+
+        var notFoundResult = await adapter.TestConnectivityAsync(okConfig with { Model = "bad-groq-model" }, 20);
+        Assert.False(notFoundResult.Success);
+        Assert.Contains("The model does not exist", notFoundResult.Message);
+    }
+
+    [Fact]
+    public void MarkdownAnswerRenderer_RendersMarkdownAndClickableCitationsSafelyWithoutXss()
+    {
+        var sources = new List<QuerySourceDto>
+        {
+            new(1, 10, 2, "PRISM KNOWLEDGE DOCUMENT.txt", 0, 1, 2.45, "BM25 overview...", true),
+            new(2, 11, 6, "COMPANY POLICY.txt", 0, null, 1.80, "18 days annual leave...", true)
+        };
+
+        var markdown = """
+### **Purpose and Overview**
+PRISM combines **BM25 search** with *AI synthesis* using `text_tokenizer` [Source 1].
+
+- Supports **PDF, DOCX, TXT** [Source 1, Source 2]
+- Ignores `<script>alert('xss')</script>` and <img src=x onerror=alert(1)>
+- Rejects [bad link](javascript:alert(1)) and keeps [docs link](https://example.com/prism)
+
+```csharp
+var x = 1 < 2;
+```
+""";
+
+        var html = MarkdownAnswerRenderer.RenderToHtmlString(markdown, answerId: 42, sources);
+
+        Assert.DoesNotContain("**Purpose", html);
+        Assert.DoesNotContain("*AI synthesis*", html);
+        Assert.DoesNotContain("<script>", html);
+        Assert.DoesNotContain("<img ", html);
+        Assert.DoesNotContain("javascript:", html);
+
+        Assert.Contains("<h5 class=\"prism-md-heading\"><strong>Purpose and Overview</strong></h5>", html);
+        Assert.Contains("<strong>BM25 search</strong>", html);
+        Assert.Contains("<em>AI synthesis</em>", html);
+        Assert.Contains("<code class=\"prism-md-code\">text_tokenizer</code>", html);
+        Assert.Contains("<ul class=\"prism-md-list\">", html);
+        Assert.Contains("href=\"#answer-42-source-1\"", html);
+        Assert.Contains("href=\"#answer-42-source-2\"", html);
+        Assert.Contains("class=\"prism-inline-citation\"", html);
+        Assert.Contains("href=\"https://example.com/prism\"", html);
+        Assert.Contains("<pre class=\"prism-md-pre\"><code class=\"language-csharp\">var x = 1 &lt; 2;</code></pre>", html);
+
+        var multiCheck = CitationValidator.ValidateAndSanitize("See [Source 1, Source 9].", availableSourceCount: 2);
+        Assert.True(multiCheck.HadInvalidCitations);
+        Assert.Contains("[Source 1]", multiCheck.ValidatedAnswer);
+        Assert.Contains("[Unverified Source]", multiCheck.ValidatedAnswer);
+        Assert.DoesNotContain("[Source 9]", multiCheck.ValidatedAnswer);
     }
 
     private sealed class StubAdapter : IAiProviderAdapter

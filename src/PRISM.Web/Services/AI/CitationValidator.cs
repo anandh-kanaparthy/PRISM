@@ -16,8 +16,18 @@ public static partial class CitationValidator
             return new CitationValidationResult(string.Empty, false, Array.Empty<int>());
         }
 
+        var normalized = MultiSourceCitationRegex().Replace(answer, match =>
+        {
+            var numbers = DigitRegex().Matches(match.Groups[1].Value)
+                .Select(m => m.Value)
+                .ToList();
+            return numbers.Count > 0
+                ? string.Join(" ", numbers.Select(n => $"[Source {n}]"))
+                : match.Value;
+        });
+
         var invalidNumbers = new List<int>();
-        var sanitized = SourceCitationRegex().Replace(answer, match =>
+        var sanitized = SourceCitationRegex().Replace(normalized, match =>
         {
             if (int.TryParse(match.Groups[1].Value, out var sourceNum) &&
                 sourceNum >= 1 &&
@@ -45,4 +55,10 @@ public static partial class CitationValidator
 
     [GeneratedRegex(@"\[Source\s+(\d+)\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SourceCitationRegex();
+
+    [GeneratedRegex(@"\[Sources?\s+(\d+(?:\s*,\s*(?:Source\s+)?\d+)+)\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex MultiSourceCitationRegex();
+
+    [GeneratedRegex(@"\d+", RegexOptions.CultureInvariant)]
+    private static partial Regex DigitRegex();
 }

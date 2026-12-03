@@ -180,7 +180,7 @@ public class GeminiProviderAdapter : IAiProviderAdapter
             HttpStatusCode.BadRequest =>
                 $"Google Gemini rejected the request or model '{model}' (HTTP 400){(string.IsNullOrWhiteSpace(apiMessage) ? string.Empty : $": {apiMessage}")}",
             HttpStatusCode.NotFound =>
-                $"Google Gemini model '{model}' was not found on the configured API version (HTTP 404). Try 'gemini-2.5-flash'.",
+                $"Google Gemini model '{model}' was not found on the configured API version (HTTP 404). Verify the model ID in Settings.",
             HttpStatusCode.TooManyRequests =>
                 "Google Gemini rate limit or quota exceeded (HTTP 429). Please wait and retry or verify your quota.",
             HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable =>
