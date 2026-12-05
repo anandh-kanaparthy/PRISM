@@ -1,6 +1,7 @@
 ﻿@page
 @model IndexModel
 @using PRISM.Web.Models
+@using PRISM.Web.Services.AI
 @{
     ViewData["Title"] = "Dashboard";
 }
@@ -9,11 +10,11 @@
     <div class="d-flex flex-column flex-lg-row align-items-lg-center justify-content-between gap-4">
         <div>
             <span class="badge rounded-pill text-bg-info bg-opacity-25 text-info border border-info border-opacity-25 mb-2 px-3 py-1">
-                Smart Document Intelligence &amp; AI Knowledge Retrieval
+                AI-Powered Multimodal Personal Knowledge Discovery Hub
             </span>
             <h1 class="h2 fw-bold mb-2 text-white">Welcome to PRISM</h1>
             <p class="mb-0">
-                Upload PDFs, Word documents, text notes, and images. PRISM extracts and indexes passages locally, retrieves relevant evidence, and synthesizes citation-backed answers.
+                Upload PDFs, Word documents, text notes, and images. PRISM extracts and indexes passages locally, retrieves relevant evidence with BM25, and synthesizes citation-backed answers.
             </p>
         </div>
         <div class="d-flex flex-wrap gap-2 flex-shrink-0">
@@ -224,13 +225,21 @@
                     </div>
                     <div class="d-flex justify-content-between py-1 border-bottom">
                         <span class="text-muted">AI Synthesis</span>
-                        @if (Model.IsAiConfigured)
+                        @if (!Model.IsAiConfigured)
                         {
-                            <span class="fw-medium text-success">@Model.ActiveProviderName (@Model.ConfiguredModel)</span>
+                            <a asp-page="/Settings" class="fw-medium text-primary text-decoration-none">Configure in Settings</a>
+                        }
+                        else if (Model.VerificationState == ProviderVerificationState.VerifiedConnected)
+                        {
+                            <span class="fw-medium text-success">@Model.ActiveProviderName (@Model.ConfiguredModel) · Verified</span>
+                        }
+                        else if (Model.VerificationState == ProviderVerificationState.VerificationFailed)
+                        {
+                            <a asp-page="/Settings" class="fw-medium text-warning text-decoration-none">@Model.ActiveProviderName (@Model.ConfiguredModel) · Check Settings</a>
                         }
                         else
                         {
-                            <a asp-page="/Settings" class="fw-medium text-primary text-decoration-none">Configure in Settings</a>
+                            <a asp-page="/Settings" class="fw-medium text-primary text-decoration-none">@Model.ActiveProviderName (@Model.ConfiguredModel) · Untested</a>
                         }
                     </div>
                     <div class="d-flex justify-content-between py-1 border-bottom">

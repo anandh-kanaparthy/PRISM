@@ -1,24 +1,48 @@
 @page
 @model SettingsModel
 @using PRISM.Web.Options
+@using PRISM.Web.Services.AI
 @{
     ViewData["Title"] = "AI & System Settings";
     var s = Model.CurrentSettings;
+
+    static string StateBadgeClass(ProviderVerificationState state) => state switch
+    {
+        ProviderVerificationState.VerifiedConnected => "prism-badge-success",
+        ProviderVerificationState.VerificationFailed => "prism-badge-warning",
+        ProviderVerificationState.ConfiguredUntested => "prism-badge-indigo",
+        _ => "prism-badge-neutral"
+    };
+
+    static string StateBadgeLabel(ProviderVerificationState state) => state switch
+    {
+        ProviderVerificationState.VerifiedConnected => "Verified Connected",
+        ProviderVerificationState.VerificationFailed => "Last Test Failed",
+        ProviderVerificationState.ConfiguredUntested => "Configured (Untested)",
+        _ => "Not Configured"
+    };
+
+    ProviderVerificationState activeState = s.ResolvedProvider switch
+    {
+        AiProviderKind.Gemini => Model.GeminiVerificationState,
+        AiProviderKind.Groq => Model.GroqVerificationState,
+        _ => ProviderVerificationState.NotConfigured
+    };
 }
 
 <div class="prism-page-header">
     <div>
         <h1 class="prism-page-title">AI &amp; System Settings</h1>
         <p class="prism-page-subtitle">
-            Configure Groq or Google Gemini credentials, select models, test connectivity, and inspect OCR diagnostics.
+            Independently configure Google Gemini and Groq, verify connectivity and sample generation, and inspect OCR diagnostics.
         </p>
     </div>
     <div>
         @if (s.ResolvedProvider.HasValue)
         {
             var active = s.ResolvedProvider == AiProviderKind.Groq ? s.Groq : s.Gemini;
-            <span class="prism-badge prism-badge-success">
-                Active: @(s.ResolvedProvider == AiProviderKind.Groq ? "Groq" : "Google Gemini") (@active.Model)
+            <span class="prism-badge @StateBadgeClass(activeState)">
+                Active: @(s.ResolvedProvider == AiProviderKind.Groq ? "Groq" : "Google Gemini") (@active.Model) · @StateBadgeLabel(activeState)
             </span>
         }
         else
@@ -37,7 +61,7 @@
 }
 
 <div class="alert alert-light border small mb-4">
-    <strong>Security Notice:</strong> This page is restricted to local loopback requests only. Any API keys saved here are encrypted with ASP.NET Core Data Protection on the server and are never stored in SQLite, browser storage, or returned after saving. You may also configure <code>GEMINI_API_KEY</code> / <code>GROQ_API_KEY</code> environment variables or <code>dotnet user-secrets</code>.
+    <strong>Security Notice:</strong> This page is restricted to local loopback requests only (<code>127.0.0.1</code> / <code>::1</code>). API keys entered here are encrypted with ASP.NET Core Data Protection on the server and are never stored in SQLite, browser storage, URLs, logs, or returned after saving. A credential badge reads <em>Configured (Untested)</em> until a live connection or generation test succeeds.
 </div>
 
 @if (s.ActiveSelection != "Auto" && !s.ResolvedProvider.HasValue)
@@ -55,9 +79,9 @@
                 <div class="col-12 col-md-6">
                     <label for="activeProviderSelect" class="form-label fw-semibold">Active AI Provider</label>
                     <select id="activeProviderSelect" name="ActiveProvider" class="form-select">
-                        <option value="Auto" selected="@(Model.ActiveProvider == "Auto")">Auto (Use configured provider; prefers Gemini if both exist)</option>
-                        <option value="Gemini" selected="@(Model.ActiveProvider == "Gemini")">Google Gemini (Native generateContent API)</option>
-                        <option value="Groq" selected="@(Model.ActiveProvider == "Groq")">Groq (OpenAI-Compatible Chat Completions)</option>
+                        <option value="Auto" selected="@(Model.ActiveProvider == "Auto")">Auto (Prefers Gemini when both configured)</option>
+                        <option value="Gemini" selected="@(Model.ActiveProvider == "Gemini")">Google Gemini (Native generateContent)</option>
+                        <option value="Groq" selected="@(Model.ActiveProvider == "Groq")">Groq (OpenAI-Compatible API)</option>
                     </select>
                 </div>
                 <div class="col-12 col-md-6 small text-muted">
@@ -72,10 +96,10 @@
             <div class="prism-card h-100">
                 <div class="prism-card-body d-flex flex-column justify-content-between">
                     <div>
-                        <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-3 flex-wrap">
                             <h2 class="h5 fw-bold mb-0">Google Gemini</h2>
-                            <span class="prism-badge @(s.Gemini.IsConfigured ? "prism-badge-success" : "prism-badge-neutral")">
-                                @(s.Gemini.IsConfigured ? "Configured" : "Not Configured")
+                            <span class="prism-badge @StateBadgeClass(Model.GeminiVerificationState)">
+                                @StateBadgeLabel(Model.GeminiVerificationState)
                             </span>
                         </div>
 
@@ -86,7 +110,7 @@
                                    list="geminiModelPresets"
                                    value="@Model.GeminiModel"
                                    class="form-control"
-                                   placeholder="gemini-2.5-flash" />
+                                   placeholder="gemini-3.5-flash-lite" />
                             <datalist id="geminiModelPresets">
                                 <option value="gemini-3.5-flash-lite"></option>
                                 <option value="gemini-2.5-flash"></option>
@@ -108,12 +132,19 @@
                         <div class="small text-muted mb-3">
                             <div>Endpoint: <code>@s.Gemini.BaseUrl</code></div>
                             <div>Credential source: <strong>@s.Gemini.KeySource</strong></div>
+                            @if (Model.GeminiHealth is not null && string.Equals(Model.GeminiHealth.Model, s.Gemini.Model, StringComparison.OrdinalIgnoreCase))
+                            {
+                                <div class="mt-1">Last check: <strong>@(Model.GeminiHealth.State == ProviderVerificationState.VerifiedConnected ? "Passed" : "Failed")</strong>@(Model.GeminiHealth.LatencyMs.HasValue ? $" ({Model.GeminiHealth.LatencyMs.Value} ms)" : string.Empty)</div>
+                            }
                         </div>
                     </div>
 
                     <div class="d-flex flex-wrap gap-2">
                         <button type="submit" formaction="?handler=Test&provider=Gemini" class="btn btn-sm btn-outline-primary">
-                            Test Gemini Connection
+                            Test Connection
+                        </button>
+                        <button type="submit" formaction="?handler=GenerateSample&provider=Gemini" class="btn btn-sm btn-outline-secondary">
+                            Test Sample Generation
                         </button>
                         @if (s.Gemini.KeySource == "Encrypted Local Store")
                         {
@@ -130,10 +161,10 @@
             <div class="prism-card h-100">
                 <div class="prism-card-body d-flex flex-column justify-content-between">
                     <div>
-                        <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-3 flex-wrap">
                             <h2 class="h5 fw-bold mb-0">Groq</h2>
-                            <span class="prism-badge @(s.Groq.IsConfigured ? "prism-badge-success" : "prism-badge-neutral")">
-                                @(s.Groq.IsConfigured ? "Configured" : "Not Configured")
+                            <span class="prism-badge @StateBadgeClass(Model.GroqVerificationState)">
+                                @StateBadgeLabel(Model.GroqVerificationState)
                             </span>
                         </div>
 
@@ -144,7 +175,7 @@
                                    list="groqModelPresets"
                                    value="@Model.GroqModel"
                                    class="form-control"
-                                   placeholder="llama-3.3-70b-versatile" />
+                                   placeholder="openai/gpt-oss-20b" />
                             <datalist id="groqModelPresets">
                                 <option value="openai/gpt-oss-20b"></option>
                                 <option value="llama-3.3-70b-versatile"></option>
@@ -166,12 +197,19 @@
                         <div class="small text-muted mb-3">
                             <div>Endpoint: <code>@s.Groq.BaseUrl</code></div>
                             <div>Credential source: <strong>@s.Groq.KeySource</strong></div>
+                            @if (Model.GroqHealth is not null && string.Equals(Model.GroqHealth.Model, s.Groq.Model, StringComparison.OrdinalIgnoreCase))
+                            {
+                                <div class="mt-1">Last check: <strong>@(Model.GroqHealth.State == ProviderVerificationState.VerifiedConnected ? "Passed" : "Failed")</strong>@(Model.GroqHealth.LatencyMs.HasValue ? $" ({Model.GroqHealth.LatencyMs.Value} ms)" : string.Empty)</div>
+                            }
                         </div>
                     </div>
 
                     <div class="d-flex flex-wrap gap-2">
                         <button type="submit" formaction="?handler=Test&provider=Groq" class="btn btn-sm btn-outline-primary">
-                            Test Groq Connection
+                            Test Connection
+                        </button>
+                        <button type="submit" formaction="?handler=GenerateSample&provider=Groq" class="btn btn-sm btn-outline-secondary">
+                            Test Sample Generation
                         </button>
                         @if (s.Groq.KeySource == "Encrypted Local Store")
                         {

@@ -96,15 +96,15 @@ $env:GROQ_API_KEY = "<your-groq-api-key>"
 ### Option B: `.NET User Secrets`
 ```powershell
 dotnet user-secrets set "Ai:ActiveProvider" "Gemini" --project src/PRISM.Web/PRISM.Web.csproj
-dotnet user-secrets set "Ai:Gemini:Model" "gemini-2.5-flash" --project src/PRISM.Web/PRISM.Web.csproj
+dotnet user-secrets set "Ai:Gemini:Model" "gemini-3.5-flash-lite" --project src/PRISM.Web/PRISM.Web.csproj
 dotnet user-secrets set "Ai:Gemini:ApiKey" "<your-gemini-api-key>" --project src/PRISM.Web/PRISM.Web.csproj
 
-dotnet user-secrets set "Ai:Groq:Model" "llama-3.3-70b-versatile" --project src/PRISM.Web/PRISM.Web.csproj
+dotnet user-secrets set "Ai:Groq:Model" "openai/gpt-oss-20b" --project src/PRISM.Web/PRISM.Web.csproj
 dotnet user-secrets set "Ai:Groq:ApiKey" "<your-groq-api-key>" --project src/PRISM.Web/PRISM.Web.csproj
 ```
 
 ### Option C: Protected `/Settings` Page (Localhost Only)
-Navigate to `http://localhost:5148/Settings` to choose `Auto`, `Gemini`, or `Groq`, enter or clear keys safely, and run **Test Connection**. Remote non-loopback requests to `/Settings` receive `403 Forbidden`.
+Navigate to `http://localhost:5148/Settings` to choose `Auto`, `Gemini`, or `Groq`, enter or clear keys safely, and run **Test Connection** or **Test Sample Generation**. Remote non-loopback requests to `/Settings` receive `403 Forbidden`.
 
 ## 6. Optional Tesseract OCR Setup (Windows)
 

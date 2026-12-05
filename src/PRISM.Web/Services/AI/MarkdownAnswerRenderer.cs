@@ -268,28 +268,23 @@ public static partial class MarkdownAnswerRenderer
             return nums.Count > 0 ? string.Join(" ", nums.Select(n => $"[Source {n}]")) : match.Value;
         });
 
-        // Process inline backtick code spans first so code content stays literal
-        var sb = new StringBuilder();
-        var lastIndex = 0;
-        foreach (Match codeMatch in InlineCodeRegex().Matches(normalized))
+        // Extract inline backtick code spans into placeholders first so wrapped formatting (**`code`**) still parses cleanly
+        var codeSpans = new List<string>();
+        var sanitizedSource = normalized.Replace('\x1E', ' ');
+        var tokenized = InlineCodeRegex().Replace(sanitizedSource, match =>
         {
-            if (codeMatch.Index > lastIndex)
-            {
-                sb.Append(RenderInlineRichSegment(normalized[lastIndex..codeMatch.Index], answerId, sourceLookup));
-            }
+            var tokenIndex = codeSpans.Count;
+            codeSpans.Add($"<code class=\"prism-md-code\">{WebUtility.HtmlEncode(match.Groups[1].Value)}</code>");
+            return $"\x1EPC{tokenIndex}\x1E";
+        });
 
-            sb.Append("<code class=\"prism-md-code\">")
-              .Append(WebUtility.HtmlEncode(codeMatch.Groups[1].Value))
-              .Append("</code>");
-            lastIndex = codeMatch.Index + codeMatch.Length;
+        var rendered = RenderInlineRichSegment(tokenized, answerId, sourceLookup);
+        for (var i = 0; i < codeSpans.Count; i++)
+        {
+            rendered = rendered.Replace($"\x1EPC{i}\x1E", codeSpans[i], StringComparison.Ordinal);
         }
 
-        if (lastIndex < normalized.Length)
-        {
-            sb.Append(RenderInlineRichSegment(normalized[lastIndex..], answerId, sourceLookup));
-        }
-
-        return sb.ToString();
+        return rendered;
     }
 
     private static string RenderInlineRichSegment(

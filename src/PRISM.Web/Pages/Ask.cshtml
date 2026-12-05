@@ -14,13 +14,21 @@
         </p>
     </div>
     <div class="d-flex align-items-center gap-2 flex-wrap">
-        @if (Model.IsAiConfigured)
+        @if (!Model.IsAiConfigured)
         {
-            <span class="prism-badge prism-badge-success">@Model.ActiveProviderName · @Model.ConfiguredModel</span>
+            <a asp-page="/Settings" class="prism-badge prism-badge-primary text-decoration-none">Connect AI Provider</a>
+        }
+        else if (Model.VerificationState == ProviderVerificationState.VerifiedConnected)
+        {
+            <span class="prism-badge prism-badge-success">Verified · @Model.ActiveProviderName · @Model.ConfiguredModel</span>
+        }
+        else if (Model.VerificationState == ProviderVerificationState.VerificationFailed)
+        {
+            <a asp-page="/Settings" class="prism-badge prism-badge-warning text-decoration-none">Check Settings · @Model.ActiveProviderName · @Model.ConfiguredModel</a>
         }
         else
         {
-            <a asp-page="/Settings" class="prism-badge prism-badge-primary text-decoration-none">Connect AI Provider</a>
+            <a asp-page="/Settings" class="prism-badge prism-badge-indigo text-decoration-none">Configured (Untested) · @Model.ActiveProviderName · @Model.ConfiguredModel</a>
         }
         <span class="prism-badge prism-badge-neutral">@Model.IndexedChunksCount Passage(s) Indexed</span>
     </div>
@@ -158,8 +166,18 @@ else
                         </div>
                     </div>
 
-                    <div class="prism-answer-box mb-4">
-                        @MarkdownAnswerRenderer.Render(item.Answer, item.Id, item.Sources)
+                    <div class="@(item.AnswerMode == AnswerMode.AiGenerated ? "prism-answer-surface-ai" : "prism-answer-surface-fallback") mb-4">
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-2 pb-2 border-bottom border-opacity-25">
+                            <span class="small fw-semibold text-uppercase @(item.AnswerMode == AnswerMode.AiGenerated ? "text-primary" : "text-warning-emphasis")">
+                                @(item.AnswerMode == AnswerMode.AiGenerated ? "AI-Synthesized Answer" : "Grounded Document Evidence")
+                            </span>
+                            <span class="small text-muted">
+                                @(item.AnswerMode == AnswerMode.AiGenerated ? "Click any [Source N] badge to jump to supporting evidence" : "Extractive retrieval mode")
+                            </span>
+                        </div>
+                        <div class="prism-answer-box">
+                            @MarkdownAnswerRenderer.Render(item.Answer, item.Id, item.Sources)
+                        </div>
                     </div>
 
                     <div>

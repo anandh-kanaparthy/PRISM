@@ -34,6 +34,7 @@ public class IndexModel : PageModel
     public bool IsAiConfigured { get; private set; }
     public string? ActiveProviderName { get; private set; }
     public string? ConfiguredModel { get; private set; }
+    public ProviderVerificationState VerificationState { get; private set; }
     public bool IsOcrAvailable { get; private set; }
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
@@ -44,6 +45,7 @@ public class IndexModel : PageModel
         IsAiConfigured = _answerService.IsAiConfigured();
         ActiveProviderName = _answerService.ActiveProviderName;
         ConfiguredModel = _answerService.ConfiguredModelName;
+        VerificationState = _answerService.ActiveProviderVerificationState;
         IsOcrAvailable = _ocrService.IsAvailable();
     }
 

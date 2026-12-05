@@ -28,6 +28,7 @@ public class AskModel : PageModel
     public bool IsAiConfigured { get; private set; }
     public string? ActiveProviderName { get; private set; }
     public string? ConfiguredModel { get; private set; }
+    public ProviderVerificationState VerificationState { get; private set; }
     public int IndexedChunksCount { get; private set; }
 
     [TempData]
@@ -66,6 +67,7 @@ public class AskModel : PageModel
         IsAiConfigured = _answerService.IsAiConfigured();
         ActiveProviderName = _answerService.ActiveProviderName;
         ConfiguredModel = _answerService.ConfiguredModelName;
+        VerificationState = _answerService.ActiveProviderVerificationState;
         var stats = await _documentService.GetDashboardStatsAsync(cancellationToken);
         IndexedChunksCount = stats.TotalChunks;
     }

@@ -33,6 +33,7 @@ public interface IAnswerGenerationService
     bool IsAiConfigured();
     string? ConfiguredModelName { get; }
     string? ActiveProviderName { get; }
+    ProviderVerificationState ActiveProviderVerificationState { get; }
     Task<AnswerGenerationResult> GenerateAnswerAsync(
         string question,
         IReadOnlyList<RetrievedPassage> passages,
@@ -46,6 +47,12 @@ public interface IDualProviderAnswerService : IAnswerGenerationService
         CancellationToken cancellationToken = default);
 
     Task<ProviderConnectivityResult> TestConnectivityAsync(
+        AiProviderKind provider,
+        string? modelOverride,
+        string? apiKeyOverride,
+        CancellationToken cancellationToken = default);
+
+    Task<ProviderConnectivityResult> TestSampleGenerationAsync(
         AiProviderKind provider,
         string? modelOverride,
         string? apiKeyOverride,

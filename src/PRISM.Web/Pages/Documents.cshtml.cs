@@ -107,7 +107,9 @@ public class DocumentsModel : PageModel
         var result = await _documentService.ReindexAsync(documentId, cancellationToken);
         StatusIsError = !result.Success || result.Document?.ProcessingStatus == Models.ProcessingStatus.Failed;
         StatusMessage = result.Message;
-        return RedirectToPage(new { viewId = documentId });
+        return result.Success
+            ? RedirectToPage(new { viewId = documentId })
+            : RedirectToPage();
     }
 
     public async Task<IActionResult> OnPostDeleteAsync(int documentId, CancellationToken cancellationToken)

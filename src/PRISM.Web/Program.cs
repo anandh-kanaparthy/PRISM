@@ -57,6 +57,7 @@ builder.Services.AddScoped<IKnowledgeSearchService, Bm25SearchService>();
 builder.Services.AddScoped<ISearchHistoryService, SearchHistoryService>();
 
 builder.Services.AddSingleton<IAiSettingsStore, ProtectedAiSettingsStore>();
+builder.Services.AddSingleton<IProviderHealthTracker, ProviderHealthTracker>();
 builder.Services.AddHttpClient<GroqProviderAdapter>();
 builder.Services.AddHttpClient<GeminiProviderAdapter>();
 builder.Services.AddTransient<IAiProviderAdapter>(sp => sp.GetRequiredService<GroqProviderAdapter>());

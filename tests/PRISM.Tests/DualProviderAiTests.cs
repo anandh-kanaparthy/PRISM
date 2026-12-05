@@ -421,6 +421,134 @@ var x = 1 < 2;
         Assert.Contains("[Source 1]", multiCheck.ValidatedAnswer);
         Assert.Contains("[Unverified Source]", multiCheck.ValidatedAnswer);
         Assert.DoesNotContain("[Source 9]", multiCheck.ValidatedAnswer);
+
+        var nestedHtml = MarkdownAnswerRenderer.RenderToHtmlString(
+            "Use **`ConfigureSettings`** and **keep `AIza` keys out of logs**.\n\n| Provider | Mode |\n|---|---|\n| Gemini | Native |",
+            answerId: 7,
+            sources);
+        Assert.Contains("<strong><code class=\"prism-md-code\">ConfigureSettings</code></strong>", nestedHtml);
+        Assert.Contains("<table class=\"table table-sm table-bordered prism-md-table mb-0\">", nestedHtml);
+        Assert.DoesNotContain("**", nestedHtml);
+    }
+
+    [Fact]
+    public async Task GroqProviderAdapter_HandlesMalformedNullEmptyHttpErrorsAndCancellationCleanly()
+    {
+        var config = new EffectiveProviderConfig(
+            AiProviderKind.Groq,
+            "https://api.groq.com/openai/v1/chat/completions",
+            "openai/gpt-oss-20b",
+            "gsk_test",
+            "Encrypted Local Store",
+            true,
+            null);
+
+        static async Task<ProviderCompletionResponse> RunWithResponse(HttpResponseMessage msg, EffectiveProviderConfig cfg)
+        {
+            var handler = new RecordingHttpMessageHandler((_, _) => msg);
+            var adapter = new GroqProviderAdapter(new HttpClient(handler));
+            return await adapter.CompleteAsync(new ProviderCompletionRequest(cfg, "sys", "usr", 10, 0));
+        }
+
+        // Empty choices
+        var emptyChoices = await RunWithResponse(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"choices":[]}""", Encoding.UTF8, "application/json") },
+            config);
+        Assert.False(emptyChoices.Success);
+
+        // Missing message object
+        var missingMessage = await RunWithResponse(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"choices":[{"finish_reason":"stop"}]}""", Encoding.UTF8, "application/json") },
+            config);
+        Assert.False(missingMessage.Success);
+
+        // Null content
+        var nullContent = await RunWithResponse(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"choices":[{"finish_reason":"stop","message":{"content":null}}]}""", Encoding.UTF8, "application/json") },
+            config);
+        Assert.False(nullContent.Success);
+
+        // Non-JSON HTML payload on HTTP 200
+        var htmlPayload = await RunWithResponse(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<html><body>Gateway Proxy</body></html>", Encoding.UTF8, "text/html") },
+            config);
+        Assert.False(htmlPayload.Success);
+        Assert.Contains("invalid JSON", htmlPayload.ErrorReason, StringComparison.OrdinalIgnoreCase);
+
+        // HTTP 400 and 500
+        var badReq = await RunWithResponse(
+            new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("""{"error":{"message":"invalid parameter"}}""", Encoding.UTF8, "application/json") },
+            config);
+        Assert.False(badReq.Success);
+        Assert.Contains("400", badReq.ErrorReason);
+        Assert.Contains("invalid parameter", badReq.ErrorReason);
+
+        var serverErr = await RunWithResponse(new HttpResponseMessage(HttpStatusCode.InternalServerError), config);
+        Assert.False(serverErr.Success);
+        Assert.Contains("500", serverErr.ErrorReason);
+
+        // Cancellation propagates cleanly
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var cancelAdapter = new GroqProviderAdapter(new HttpClient(new RecordingHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK))));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            cancelAdapter.CompleteAsync(new ProviderCompletionRequest(config, "sys", "usr", 10, 0), cts.Token));
+    }
+
+    [Fact]
+    public async Task ProviderHealthTracker_DistinguishesUntestedFromVerifiedAndSupportsSampleGeneration()
+    {
+        using var env = new TempPrismEnvironment();
+        var store = new ProtectedAiSettingsStore(
+            new EphemeralDataProtectionProvider(),
+            new TestOptionsMonitor<AiSettingsOptions>(new AiSettingsOptions { ActiveProvider = "Auto" }),
+            new TestOptionsMonitor<AiProviderOptions>(new AiProviderOptions()),
+            env.WebHostEnvironment);
+
+        await store.SaveSettingsAsync(new AiSettingsUpdateRequest(
+            "Groq",
+            "openai/gpt-oss-20b",
+            "gsk_secret_value_not_exposed",
+            "gemini-3.5-flash-lite",
+            null));
+
+        var tracker = new ProviderHealthTracker();
+        var groqHandler = new RecordingHttpMessageHandler((req, body) =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"choices":[{"finish_reason":"stop","message":{"content":"PRISM extracts PDF, DOCX, and TXT files and cites sources."}}]}""",
+                    Encoding.UTF8,
+                    "application/json")
+            });
+
+        var service = new DualProviderAnswerService(
+            store,
+            new IAiProviderAdapter[] { new GroqProviderAdapter(new HttpClient(groqHandler)) },
+            tracker);
+
+        // Configured credential alone must never read as VerifiedConnected
+        Assert.True(service.IsAiConfigured());
+        Assert.Equal(ProviderVerificationState.ConfiguredUntested, service.ActiveProviderVerificationState);
+
+        var sampleResult = await service.TestSampleGenerationAsync(AiProviderKind.Groq, null, null);
+        Assert.True(sampleResult.Success);
+        Assert.Contains("PRISM extracts PDF", sampleResult.Message);
+        Assert.DoesNotContain("gsk_secret_value_not_exposed", sampleResult.Message);
+        Assert.Equal(ProviderVerificationState.VerifiedConnected, service.ActiveProviderVerificationState);
+
+        // Remote non-loopback Settings requests remain blocked with 403
+        var settingsPage = new PRISM.Web.Pages.SettingsModel(
+            store,
+            service,
+            new TesseractOcrService(Microsoft.Extensions.Options.Options.Create(new OcrOptions { Enabled = false })),
+            tracker);
+        var httpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        httpContext.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("203.0.113.10");
+        settingsPage.PageContext = new Microsoft.AspNetCore.Mvc.RazorPages.PageContext { HttpContext = httpContext };
+        var remoteResult = settingsPage.OnGet();
+        var status = Assert.IsType<Microsoft.AspNetCore.Mvc.StatusCodeResult>(remoteResult);
+        Assert.Equal(403, status.StatusCode);
     }
 
     private sealed class StubAdapter : IAiProviderAdapter

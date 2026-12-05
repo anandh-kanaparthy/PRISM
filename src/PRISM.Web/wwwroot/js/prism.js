@@ -7,14 +7,21 @@
     function closeSidebar() {
         if (sidebar) sidebar.classList.remove('open');
         if (backdrop) backdrop.classList.remove('show');
+        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
     }
 
     if (toggleBtn && sidebar && backdrop) {
         toggleBtn.addEventListener('click', function () {
-            sidebar.classList.toggle('open');
-            backdrop.classList.toggle('show');
+            const isOpen = sidebar.classList.toggle('open');
+            backdrop.classList.toggle('show', isOpen);
+            toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
         });
         backdrop.addEventListener('click', closeSidebar);
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && sidebar.classList.contains('open')) {
+                closeSidebar();
+            }
+        });
     }
 
     // Drag and drop file upload

@@ -1,9 +1,25 @@
-﻿@inject PRISM.Web.Services.AI.IAnswerGenerationService AnswerService
+﻿@using PRISM.Web.Services.AI
+@inject IAnswerGenerationService AnswerService
 @{
     var currentPage = ViewContext.RouteData.Values["page"]?.ToString() ?? string.Empty;
     var aiReady = AnswerService.IsAiConfigured();
     var activeProvider = AnswerService.ActiveProviderName;
     var activeModel = AnswerService.ConfiguredModelName;
+    var verificationState = AnswerService.ActiveProviderVerificationState;
+    var dotClass = verificationState switch
+    {
+        ProviderVerificationState.VerifiedConnected => "prism-dot-ok",
+        ProviderVerificationState.VerificationFailed => "prism-dot-warn",
+        ProviderVerificationState.ConfiguredUntested => "prism-dot-neutral",
+        _ => "prism-dot-muted"
+    };
+    var statusSuffix = verificationState switch
+    {
+        ProviderVerificationState.VerifiedConnected => "Verified",
+        ProviderVerificationState.VerificationFailed => "Test Failed",
+        ProviderVerificationState.ConfiguredUntested => "Configured (Untested)",
+        _ => "Not Configured"
+    };
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -15,6 +31,8 @@
     <link rel="stylesheet" href="~/css/prism.css" asp-append-version="true" />
 </head>
 <body>
+    <a class="prism-skip-link" href="#main-content">Skip to main content</a>
+
     <div class="prism-shell">
         <div id="prismBackdrop" class="prism-backdrop"></div>
 
@@ -29,7 +47,7 @@
                 </div>
                 <div>
                     <div class="prism-brand-title">PRISM</div>
-                    <div class="prism-brand-sub">Document Intelligence</div>
+                    <div class="prism-brand-sub">Knowledge Discovery Hub</div>
                 </div>
             </a>
 
@@ -78,9 +96,21 @@
                 @if (aiReady)
                 {
                     <div class="prism-status-row">
-                        <span class="text-truncate" title="@activeProvider · @activeModel">
-                            <span class="prism-dot prism-dot-ok"></span>
-                            @activeProvider · @activeModel
+                        <span class="d-inline-flex align-items-center text-truncate" title="@activeProvider · @activeModel (@statusSuffix)">
+                            <span class="prism-dot @dotClass"></span>
+                            <span class="text-truncate">@activeProvider · @activeModel</span>
+                        </span>
+                    </div>
+                    <div class="px-2 pb-1 text-secondary" style="font-size: 0.72rem; color: #94a3b8 !important;">
+                        Status: @statusSuffix
+                    </div>
+                }
+                else
+                {
+                    <div class="prism-status-row">
+                        <span class="d-inline-flex align-items-center text-truncate">
+                            <span class="prism-dot prism-dot-muted"></span>
+                            <span>Evidence Retrieval Ready</span>
                         </span>
                     </div>
                 }
@@ -91,8 +121,8 @@
                     </svg>
                     <span>AI &amp; System Settings</span>
                 </a>
-                <div class="text-secondary mt-2 px-2" style="font-size: 0.72rem; color: #94a3b8 !important;">
-                    PRISM Knowledge Platform
+                <div class="text-secondary mt-2 px-2" style="font-size: 0.71rem; color: #94a3b8 !important;">
+                    AI-Powered Multimodal Hub
                 </div>
             </div>
         </aside>
@@ -105,12 +135,34 @@
                     </svg>
                     <span>PRISM</span>
                 </a>
-                <button id="sidebarToggleBtn" type="button" class="btn btn-sm btn-outline-light" aria-label="Toggle Menu">
+                <button id="sidebarToggleBtn" type="button" class="btn btn-sm btn-outline-light" aria-label="Toggle Menu" aria-expanded="false">
                     Menu
                 </button>
             </header>
 
-            <main class="prism-content" role="main">
+            <div class="prism-topbar d-none d-lg-flex">
+                <div class="prism-topbar-inner">
+                    <div class="small text-muted fw-medium text-truncate">
+                        AI-Powered Multimodal Personal Knowledge Discovery Hub
+                    </div>
+                    <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                        @if (aiReady)
+                        {
+                            <a asp-page="/Settings" class="prism-badge @(verificationState == ProviderVerificationState.VerifiedConnected ? "prism-badge-success" : (verificationState == ProviderVerificationState.VerificationFailed ? "prism-badge-warning" : "prism-badge-indigo")) text-decoration-none">
+                                @activeProvider · @activeModel · @statusSuffix
+                            </a>
+                        }
+                        else
+                        {
+                            <a asp-page="/Settings" class="prism-badge prism-badge-neutral text-decoration-none">
+                                AI Not Configured
+                            </a>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <main id="main-content" class="prism-content" role="main" tabindex="-1">
                 @RenderBody()
             </main>
         </div>

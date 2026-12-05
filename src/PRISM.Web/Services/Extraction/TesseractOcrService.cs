@@ -171,7 +171,15 @@ public partial class TesseractOcrService : IOcrService
             var outputTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
             var errorTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
 
-            await process.WaitForExitAsync(timeoutCts.Token);
+            try
+            {
+                await process.WaitForExitAsync(timeoutCts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                TryTerminateProcessTree(process);
+                throw;
+            }
 
             var stdout = (await outputTask).Trim();
             _ = await errorTask;
@@ -202,6 +210,21 @@ public partial class TesseractOcrService : IOcrService
         {
             return ExtractionResult.TextUnavailable(
                 "Image saved with preview. OCR was unable to process this image.");
+        }
+    }
+
+    private static void TryTerminateProcessTree(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+        catch
+        {
+            // Best-effort cleanup on OCR timeout or cancellation
         }
     }
 

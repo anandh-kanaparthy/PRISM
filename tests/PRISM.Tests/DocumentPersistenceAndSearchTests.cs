@@ -285,4 +285,26 @@ public class DocumentPersistenceAndSearchTests
         var hit = Assert.Single(pdfOnly.Hits);
         Assert.Equal("slides.pdf", hit.DocumentName);
     }
+
+    [Fact]
+    public async Task SearchRanking_BoostsExactPhraseMatchesAboveScatteredTerms()
+    {
+        using var env = new TempPrismEnvironment();
+        var docService = CreateDocumentService(env);
+
+        var scatteredPath = env.CreateSampleTxt(
+            "scattered.txt",
+            "Knowledge discovery across local files improves search. Neural ranking and retrieval appear separately from synthesis workflows.");
+        var exactPhrasePath = env.CreateSampleTxt(
+            "exact_phrase.txt",
+            "PRISM builds a personal knowledge discovery hub using retrieval and synthesis.");
+
+        await using (var s1 = File.OpenRead(scatteredPath)) await docService.UploadAndProcessAsync("scattered.txt", s1, s1.Length);
+        await using (var s2 = File.OpenRead(exactPhrasePath)) await docService.UploadAndProcessAsync("exact_phrase.txt", s2, s2.Length);
+
+        var search = new Bm25SearchService(env.DbContext);
+        var result = await search.SearchAsync("knowledge discovery");
+        Assert.Equal(2, result.Hits.Count);
+        Assert.Equal("exact_phrase.txt", result.Hits[0].DocumentName);
+    }
 }

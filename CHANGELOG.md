@@ -2,6 +2,17 @@
 
 All notable changes to PRISM are documented in this file.
 
+## [2.1.0] - 2026-12-03
+
+### Added
+- **XSS-Safe Markdown & Clickable Citations**: Added `MarkdownAnswerRenderer` converting headings, bold/italic, inline/fenced code, lists, blockquotes, tables, and `[Source N]` references into anchored clickable citation pills targeting each answer's source cards.
+- **Provider Verification & Sample Generation Diagnostics**: Added `ProviderHealthTracker` (`Configured (Untested)` vs `Verified Connected` / `Last Test Failed`) and **Test Sample Generation** handlers in `/Settings`.
+- **Expanded Tests**: Expanded `PRISM.Tests` to 32 tests covering Groq reasoning-model token budgets, malformed/non-JSON/error edge cases, `MarkdownAnswerRenderer` XSS defenses, phrase proximity ranking, and loopback Settings enforcement.
+
+### Fixed
+- **Groq Reasoning Connectivity**: Increased `GroqProviderAdapter` connectivity probe budget (`MaxOutputTokens: 512`) and generation budget (`4096`) with structured `finish_reason` and error diagnostics so reasoning models such as `openai/gpt-oss-20b` do not exhaust output tokens before emitting text.
+- **OCR Timeout Cleanup & Mobile Responsive Polish**: Ensured timed-out Tesseract subprocess trees terminate cleanly and fixed mobile badge wrapping, select chevrons, and mobile drawer toggle z-index ordering.
+
 ## [2.0.0] - 2026-12-02
 
 ### Added
